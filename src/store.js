@@ -419,9 +419,17 @@ export async function saveRow(
     return structuredClone(saved);
   }
 
+  // Compatibilidade com bancos que ainda não possuem a coluna
+  // auto_group_on_insert no Supabase.
+  const cloudRow = {
+    ...row
+  };
+
+  delete cloudRow.auto_group_on_insert;
+
   const { data, error } = await supabase
     .from(names[table])
-    .upsert(row)
+    .upsert(cloudRow)
     .select('*')
     .single();
 
@@ -1151,11 +1159,32 @@ export async function saveManyMaterials(
     return;
   }
 
-  const { error } = await supabase
+  // O banco publicado ainda não possui auto_group_on_insert.
+  // Remove somente esse campo e preserva block_id e os demais dados.
+  const cloudItems = items.map(item => {
+    const cloudItem = {
+      ...item
+    };
+
+    delete cloudItem.auto_group_on_insert;
+
+    return cloudItem;
+  });
+
+  const { data, error } = await supabase
     .from('nf_materials')
-    .insert(items);
+    .insert(cloudItems)
+    .select('id');
 
   fail(error);
+
+  if ((data || []).length !== cloudItems.length) {
+    throw new Error(
+      `Importação incompleta: ${(data || []).length} de ${cloudItems.length} material(is) foram inseridos.`
+    );
+  }
+
+  return data;
 }
 
 export async function saveInvoice(
