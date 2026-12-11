@@ -54,13 +54,13 @@ test('demo: automático e manual ignoram concluídos, cancelados e materiais com
   await s.create();assert.equal(await s.autoGroupMaterials(),0);
   const db=await s.loadAll();for(const item of [done,cancelled])assert.ok(!db.materials.find(m=>m.id===item.id).block_id);
 });
-test('demo: nome Misto — Pt2 é preservado, aceita processos distintos e rejeita quinto item',async()=>{
+test('demo: nome Misto — Pt2 é preservado, aceita processos distintos sem limite manual',async()=>{
   const s=await demo();const cnc=await s.create(),threeD=await s.create('3d');
   await s.saveRow('blocks',{id:cnc.block_id,name:'Misto — Pt2',auto_created:false});await s.moveMaterials([threeD.id],cnc.block_id);
   const extra1=await s.create('outro'),extra2=await s.create('3d');await s.moveMaterials([extra1.id,extra2.id],cnc.block_id);
-  const fifth=await s.create('cnc');await assert.rejects(()=>s.moveMaterials([fifth.id],cnc.block_id),/4 materiais/);
-  await assert.rejects(()=>s.create('3d',{block_id:cnc.block_id}),/4 materiais/);
-  const db=await s.loadAll();assert.equal(db.blocks.find(b=>b.id===cnc.block_id).name,'Misto — Pt2');assert.equal(db.materials.filter(m=>m.block_id===cnc.block_id).length,4);
+  const fifth=await s.create('cnc');await s.moveMaterials([fifth.id],cnc.block_id);
+  await s.create('3d',{block_id:cnc.block_id});
+  const db=await s.loadAll();assert.equal(db.blocks.find(b=>b.id===cnc.block_id).name,'Misto — Pt2');assert.equal(db.materials.filter(m=>m.block_id===cnc.block_id).length,6);
 });
 test('demo: recarga restaura nomes e ordem; novas numerações usam lacunas',async()=>{
   const s=await demo();const a=await s.create(),b=await s.create('3d');
@@ -77,9 +77,9 @@ test('demo: nomes automáticos não duplicam e material com ID explícito ocupa 
   assert.equal((await s.loadAll()).materials.filter(m=>m.block_id===a.block_id).length,4);
   await assert.rejects(()=>s.saveRow('blocks',{name:'BLOCO 001 — CNC'}),/Já existe/);
 });
-test('demo: importar em bloco cheio é transacional',async()=>{
+test('demo: uma falha de destino na importação reverte o lote',async()=>{
   const s=await demo();const material=await s.create();const before=await s.loadAll();
-  await assert.rejects(()=>s.saveManyMaterials(Array.from({length:4},(_,index)=>({sap_code:`I-${index}`,process:'3d',status:'rascunho',block_id:material.block_id}))),/4 materiais/);
+  await assert.rejects(()=>s.saveManyMaterials(Array.from({length:4},(_,index)=>({sap_code:`I-${index}`,process:'3d',status:'rascunho',block_id:index===3?'inexistente':material.block_id}))),/destino/);
   assert.deepEqual(await s.loadAll(),before);
 });
 test('demo: encerrar bloco mantém também as atividades antigas fora da janela de leitura',async()=>{
@@ -91,7 +91,7 @@ test('demo: encerrar bloco mantém também as atividades antigas fora da janela 
   assert.equal((await store.loadAll()).activity.length,150);
 });
 test('etapas distinguem blocos em trabalho, pedidos e materiais recebidos',()=>{
-  assert.equal(blockStage([]),'pending');assert.equal(blockStage([{status:'rascunho'}]),'pending');
+  assert.equal(blockStage([]),'empty');assert.equal(blockStage([{status:'rascunho'}]),'pending');
   assert.equal(blockStage([{status:'solicitado'}]),'requested');assert.equal(blockStage([{status:'nota_recebida',invoice_id:'nf'}]),'received');
   assert.ok(isReceivedMaterial({status:'concluido'}));assert.ok(isReceivedMaterial({status:'solicitado',invoice_id:'nf'}));
 });

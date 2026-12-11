@@ -14,10 +14,15 @@ export default defineConfig({
     {name:'desktop',use:{...devices['Desktop Chrome']}},
     {name:'celular',use:{...devices['Pixel 7']}},
   ],
-  webServer:{
+  webServer:[{
     command:'npm run dev -- --host 127.0.0.1 --port 4173 --strictPort',
     url:'http://127.0.0.1:4173',
     reuseExistingServer:false,
     env:{VITE_SUPABASE_URL:'',VITE_SUPABASE_ANON_KEY:''},
-  },
+  },{
+    command:'npm run dev -- --host 127.0.0.1 --port 4174 --strictPort',
+    url:'http://127.0.0.1:4174',
+    reuseExistingServer:false,
+    env:{VITE_SUPABASE_URL:'http://127.0.0.1:4189',VITE_SUPABASE_ANON_KEY:'local-test-only'},
+  }],
 });

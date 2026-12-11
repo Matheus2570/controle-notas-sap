@@ -1,7 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: 'notaflow-openapi',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset', fileName: 'api/openapi.yaml',
+        source: readFileSync(new URL('./docs/openapi.yaml', import.meta.url)),
+      });
+    },
+  }],
   server: { host: '0.0.0.0' },
 });

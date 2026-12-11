@@ -1,8 +1,6 @@
 # Correção dos blocos temporários do NotaFlow
 
-Para atualizar seu banco existente, execute **somente** [`supabase/CORRIGIR_BLOCOS_TEMPORARIOS.sql`](supabase/CORRIGIR_BLOCOS_TEMPORARIOS.sql) no SQL Editor do projeto Supabase correto. Faça isso antes de publicar o novo React. O SQL não é executado automaticamente pelo aplicativo nem pelo build.
-
-Não execute `BANCO.sql` nem o script de reset para atualizar a instalação atual. `BANCO.sql` foi sincronizado com a correção para futuras instalações novas.
+> **Documento histórico da versão anterior.** Para atualizar o banco atual, siga [Implantação controlada](docs/IMPLANTACAO.md). O arquivo `CORRIGIR_BLOCOS_TEMPORARIOS.sql` foi incorporado à nova migração. Não o reaplique. A descrição abaixo registra as antigas regras e os testes daquela entrega, incluindo limites e cartões que já foram substituídos.
 
 ## Causa encontrada
 

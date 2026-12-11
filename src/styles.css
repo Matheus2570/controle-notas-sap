@@ -123,13 +123,10 @@
 .block-order-up svg,.block-order-down svg{transform:rotate(90deg)}
 .block-stage-label{font-size:10px;font-weight:750;color:#667892;background:#eff3f8;padding:5px 8px;border-radius:6px}
 .block-stage-requested{color:#96671b;background:#fff4de}
-.block-stage-received{color:#26764f;background:#e8f7ee}
 .mixed-label{font-size:10px;font-weight:750;color:#7655a5;background:#f2ecfb;padding:5px 8px;border-radius:6px}
-.section-empty,.block-empty-hint,.received-block-hint{font-size:12px;color:var(--muted);line-height:1.6}
+.section-empty,.block-empty-hint{font-size:12px;color:var(--muted);line-height:1.6}
 .section-empty{padding:15px 0;margin:0}
 .block-empty-hint{margin:0;padding:20px}
-.received-blocks{margin-bottom:16px}
-.received-materials{padding:16px}
 .toast{pointer-events:none}
 .toast .icon-button{pointer-events:auto}
 @media(max-width:760px){
@@ -142,3 +139,16 @@
  .received-materials{padding:10px}
  .block-primary-actions .btn{white-space:normal}
 }
+
+.block-summary{display:grid;gap:4px;color:var(--muted);font-size:12px;line-height:1.5}
+.block-summary strong{font-size:13px;color:#344665}
+.block-management summary,.selection-review summary,.invoice-details summary{cursor:pointer;font-size:13px;color:#3756a6;font-weight:650}
+.invoice-mode{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;margin:10px 0;color:var(--muted)}
+.invoice-mode small{flex:1 1 220px;font-size:12px}
+.selection-review{padding:10px;background:#f2f6ff;margin:10px 0;border-radius:8px;max-height:160px;overflow:auto}
+.selection-review label{display:block;font-size:12px;margin-top:8px}
+.invoice-details{margin:10px 0;max-height:340px;overflow:auto}
+.invoice-details .invoice-tags{margin-top:12px}
+.invoice-tag,.invoice-choice,.invoice-block-pick,.invoice-block-pick strong{overflow-wrap:anywhere;min-width:0;max-width:100%}
+.invoice-mode .btn,.invoice-tag{white-space:normal}
+.invoice-select-filters select,.form-grid select{min-width:0;max-width:100%}

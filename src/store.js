@@ -6,7 +6,7 @@ import {
   transitionOnLink,
   transitionOnUnlink,
   validateInvoiceSelection,
-  canGroupMaterial,
+  canGroupMaterial, isPending, uniqueMaterials, indexBlocks, normalizeAccessKey,
   nextBlockName,
   blockNumber
 } from './domain.js';
@@ -22,6 +22,7 @@ export const cloud = Boolean(
 
 export const supabase = cloud
   ? createClient(url, key, {
+      global: { fetch: (input, init) => fetch(input, {...init, cache:'no-store'}) },
       auth: {
         persistSession: true,
         autoRefreshToken: true
@@ -152,10 +153,11 @@ export async function fetchAll(
 
   const all = [];
 
-  for (let page = 0; ; page++) {
+  let expected;
+  for (;;) {
     let query = client
       .from(names[table])
-      .select('*');
+      .select('*', all.length ? {} : {count:'exact'});
 
     for (const column of orderColumns) {
       query = query.order(column, {
@@ -163,18 +165,13 @@ export async function fetchAll(
       });
     }
 
-    const { data, error } = await query.range(
-      page * 750,
-      (page + 1) * 750 - 1
-    );
-
+    const { data, error, count } = await query.range(all.length, all.length+749);
     fail(error);
-
-    all.push(...(data || []));
-
-    if ((data || []).length < 750) {
-      return all;
-    }
+    if (!all.length && Number.isInteger(count)) expected = count;
+    const rows = data || [];
+    all.push(...rows);
+    if (expected === undefined ? rows.length < 750 : all.length === expected) return all;
+    if (!rows.length || all.length > expected) throw new Error('Os dados mudaram durante a leitura. Atualize novamente.');
   }
 }
 
@@ -211,12 +208,13 @@ export async function loadAll() {
     )
   );
 
-  return Object.fromEntries(
-    tables.map((table, index) => [
-      table,
-      responses[index]
-    ])
-  );
+  const result = Object.fromEntries(tables.map((table, index) => [table, responses[index]]));
+  const distinct = uniqueMaterials(result.materials);
+  const links = indexLinks(result.invoice_materials);
+  if (result.materials.length !== distinct.length || links.size !== result.invoice_materials.length)
+    throw new Error('A paginação mudou durante a leitura. Atualize os dados novamente.');
+  result.materials = distinct;
+  return result;
 }
 
 export async function getDatabaseUsageBytes() {
@@ -224,9 +222,7 @@ export async function getDatabaseUsageBytes() {
     return null;
   }
 
-  const { data, error } = await supabase.rpc(
-    'nf_database_usage_bytes'
-  );
+  const { data, error } = await supabase.rpc('nf_database_usage_bytes');
 
   fail(error);
 
@@ -311,12 +307,10 @@ export async function saveRow(
         (!original ||
           row.block_id !== original.block_id)
       ) {
-        validateDemoDestination(
-          db,
-          original ? [original.id] : [],
-          row.block_id,
-          original ? 0 : 1
-        );
+        if (!isPending({...original, ...row}) || (original && !isPending(original))) {
+          throw new Error('Somente materiais pendentes sem nota podem ser agrupados.');
+        }
+        validateDemoDestination(db, row.block_id);
       }
 
       if (
@@ -419,19 +413,12 @@ export async function saveRow(
     return structuredClone(saved);
   }
 
-  // Compatibilidade com bancos que ainda não possuem a coluna
-  // auto_group_on_insert no Supabase.
-  const cloudRow = {
-    ...row
-  };
-
-  delete cloudRow.auto_group_on_insert;
-
-  const { data, error } = await supabase
-    .from(names[table])
-    .upsert(cloudRow)
-    .select('*')
-    .single();
+  // Nunca recriar um registro que foi encerrado/excluído enquanto o editor estava aberto.
+  const { id: rowId, updated_at: version, ...values } = row;
+  const target = supabase.from(names[table]);
+  let query = rowId ? target.update(values).eq('id', rowId) : target.insert(values);
+  if (rowId && version && table === 'materials') query = query.eq('updated_at',version);
+  const { data, error } = await query.select('*').single();
 
   fail(error);
 
@@ -504,10 +491,16 @@ export async function deleteRow(
   fail(error);
 }
 
-export async function setMaterialStatus(
-  materialIds,
-  status
-) {
+async function applySelection(ids, snapshot, action, status=null, blockId=null) {
+  const selected = new Set(ids);
+  const versions = Object.fromEntries(snapshot.filter(m=>selected.has(m.id)).map(m=>[m.id,m.updated_at]));
+  const { error } = await supabase.rpc('nf_apply_selection', {
+    p_material_ids: ids, p_versions: versions, p_action: action, p_status: status, p_block_id: blockId
+  });
+  fail(error);
+}
+
+export async function setMaterialStatus(materialIds, status, snapshot) {
   if (!materialIds.length) {
     return;
   }
@@ -565,14 +558,7 @@ export async function setMaterialStatus(
     return;
   }
 
-  const { error } = await supabase
-    .from('nf_materials')
-    .update({
-      status
-    })
-    .in('id', materialIds);
-
-  fail(error);
+  return applySelection(materialIds, snapshot, 'status', status);
 }
 
 // IDs explícitos no cadastro.
@@ -639,7 +625,7 @@ function groupUnassignedDemo(materialIds) {
           blockItem.auto_created &&
           (blockItem.site_id || null) === site &&
           blockItem.process === process &&
-          members.length < 4 &&
+          members.length > 0 && members.length < 4 &&
           members.every(
             item =>
               item.status === material.status &&
@@ -735,47 +721,12 @@ export async function autoGroupMaterials() {
   return data;
 }
 
-function validateDemoDestination(
-  db,
-  materialIds,
-  blockId,
-  additional = 0
-) {
-  if (
-    !db.blocks.some(
-      block => block.id === blockId
-    )
-  ) {
-    throw new Error(
-      'Bloco de destino não encontrado.'
-    );
-  }
-
-  const total =
-    db.materials.filter(
-      material =>
-        material.block_id === blockId &&
-        !materialIds.includes(material.id)
-    ).length +
-    materialIds.length +
-    additional;
-
-  if (total > 4) {
-    throw new Error(
-      'O bloco aceita no máximo 4 materiais.'
-    );
-  }
+function validateDemoDestination(db, blockId) {
+  if (!db.blocks.some(block => block.id === blockId)) throw new Error('Bloco de destino não encontrado.');
+  const members = db.materials.filter(m => m.block_id === blockId);
+  if (members.length && !members.some(isPending)) throw new Error('O bloco de destino já não tem pendências.');
 }
 
-/*
- * Encerramento de bloco sem RPC.
- *
- * Esta implementação não depende da função:
- * public.nf_close_block(p_block_id)
- *
- * Primeiro desvincula os materiais do bloco e depois exclui
- * somente o registro do bloco.
- */
 export async function closeBlock(blockId) {
   if (!blockId) {
     throw new Error(
@@ -830,161 +781,8 @@ export async function closeBlock(blockId) {
     return;
   }
 
-  /*
-   * Busca o bloco antes de fazer qualquer alteração.
-   * Também confirma que o usuário consegue visualizar o registro.
-   */
-  const {
-    data: block,
-    error: blockError
-  } = await supabase
-    .from('nf_blocks')
-    .select('id, name')
-    .eq('id', blockId)
-    .maybeSingle();
-
-  fail(blockError);
-
-  if (!block) {
-    throw new Error(
-      'Bloco não encontrado. Atualize os dados.'
-    );
-  }
-
-  /*
-   * Busca os materiais originais para permitir uma tentativa
-   * de restauração caso a exclusão do bloco seja bloqueada.
-   */
-  const {
-    data: originalMaterials,
-    error: originalMaterialsError
-  } = await supabase
-    .from('nf_materials')
-    .select('id, position')
-    .eq('block_id', blockId);
-
-  fail(originalMaterialsError);
-
-  /*
-   * Retira os materiais do bloco sem excluir materiais,
-   * notas fiscais ou vínculos.
-   */
-  const {
-    data: detachedMaterials,
-    error: materialsError
-  } = await supabase
-    .from('nf_materials')
-    .update({
-      block_id: null,
-      position: 0,
-      updated_at: now()
-    })
-    .eq('block_id', blockId)
-    .select('id');
-
-  fail(materialsError);
-
-  /*
-   * Verifica se todos os materiais localizados foram realmente
-   * atualizados. Isso ajuda a detectar bloqueio do RLS.
-   */
-  if (
-    (originalMaterials || []).length !==
-    (detachedMaterials || []).length
-  ) {
-    throw new Error(
-      'Não foi possível retirar todos os materiais do bloco. Verifique as permissões do Supabase.'
-    );
-  }
-
-  /*
-   * Exclui apenas o agrupamento.
-   */
-  const {
-    data: deletedBlocks,
-    error: deleteError
-  } = await supabase
-    .from('nf_blocks')
-    .delete()
-    .eq('id', blockId)
-    .select('id');
-
-  if (deleteError) {
-    /*
-     * A exclusão falhou depois que os materiais foram
-     * desvinculados. Tenta restaurar os materiais.
-     */
-    const rollbackErrors = [];
-
-    for (const material of originalMaterials || []) {
-      const { error: rollbackError } =
-        await supabase
-          .from('nf_materials')
-          .update({
-            block_id: blockId,
-            position:
-              Number(material.position) || 0,
-            updated_at: now()
-          })
-          .eq('id', material.id);
-
-      if (rollbackError) {
-        rollbackErrors.push(
-          rollbackError.message ||
-            String(rollbackError)
-        );
-      }
-    }
-
-    if (rollbackErrors.length) {
-      throw new Error(
-        'O bloco não foi excluído e alguns materiais não puderam ser restaurados. Atualize os dados e verifique as permissões do Supabase.'
-      );
-    }
-
-    throw new Error(
-      deleteError.message ||
-        'O bloco não foi excluído.'
-    );
-  }
-
-  /*
-   * O Supabase pode retornar sucesso com nenhuma linha quando
-   * uma política RLS impede silenciosamente a exclusão.
-   */
-  if (!deletedBlocks?.length) {
-    const rollbackErrors = [];
-
-    for (const material of originalMaterials || []) {
-      const { error: rollbackError } =
-        await supabase
-          .from('nf_materials')
-          .update({
-            block_id: blockId,
-            position:
-              Number(material.position) || 0,
-            updated_at: now()
-          })
-          .eq('id', material.id);
-
-      if (rollbackError) {
-        rollbackErrors.push(
-          rollbackError.message ||
-            String(rollbackError)
-        );
-      }
-    }
-
-    if (rollbackErrors.length) {
-      throw new Error(
-        'O bloco não foi excluído e alguns materiais não puderam ser restaurados. Atualize os dados e verifique as permissões do Supabase.'
-      );
-    }
-
-    throw new Error(
-      'O bloco não foi excluído. Os materiais foram restaurados. Verifique a permissão de administrador.'
-    );
-  }
+  const {error} = await supabase.rpc('nf_close_block', { p_block_id: blockId });
+  fail(error);
 }
 
 export async function reorderBlocks(
@@ -1042,10 +840,7 @@ export async function reorderBlocks(
   fail(error);
 }
 
-export async function moveMaterials(
-  materialIds,
-  blockId
-) {
+export async function moveMaterials(materialIds, blockId, snapshot) {
   if (!materialIds.length) {
     return;
   }
@@ -1071,12 +866,9 @@ export async function moveMaterials(
       );
     }
 
-    if (blockId) {
-      validateDemoDestination(
-        db,
-        unique,
-        blockId
-      );
+    if (blockId) validateDemoDestination(db, blockId);
+    if (db.materials.some(m => unique.includes(m.id) && !isPending(m))) {
+      throw new Error('Mova somente materiais pendentes sem nota.');
     }
 
     for (
@@ -1122,15 +914,7 @@ export async function moveMaterials(
     return;
   }
 
-  const { error } = await supabase.rpc(
-    'nf_move_materials',
-    {
-      p_material_ids: materialIds,
-      p_block_id: blockId || null
-    }
-  );
-
-  fail(error);
+  return applySelection(materialIds, snapshot, 'move', null, blockId || null);
 }
 
 export async function saveManyMaterials(
@@ -1159,38 +943,26 @@ export async function saveManyMaterials(
     return;
   }
 
-  // O banco publicado ainda não possui auto_group_on_insert.
-  // Remove somente esse campo e preserva block_id e os demais dados.
-  const cloudItems = items.map(item => {
-    const cloudItem = {
-      ...item
-    };
-
-    delete cloudItem.auto_group_on_insert;
-
-    return cloudItem;
-  });
-
-  const { data, error } = await supabase
+  const { error, count } = await supabase
     .from('nf_materials')
-    .insert(cloudItems)
-    .select('id');
-
+    .insert(items, {count:'exact'});
   fail(error);
-
-  if ((data || []).length !== cloudItems.length) {
-    throw new Error(
-      `Importação incompleta: ${(data || []).length} de ${cloudItems.length} material(is) foram inseridos.`
-    );
-  }
-
-  return data;
+  if (count !== items.length) throw new Error('Confira a quantidade importada antes de repetir o envio.');
+  return count;
 }
 
 export async function saveInvoice(
   invoice,
-  materialIds
+  materialIds,
+  selection
 ) {
+  if (invoice.access_key != null && typeof invoice.access_key !== 'string') {
+    throw new Error('A chave NF-e precisa ser texto.');
+  }
+  invoice = {...invoice, number: String(invoice.number ?? '').trim(), access_key: normalizeAccessKey(invoice.access_key)};
+  if (invoice.access_key && !/^\d{44}$/.test(invoice.access_key)) {
+    throw new Error('Chave NF-e inválida. Informe 44 dígitos.');
+  }
   if (!cloud) {
     const db = read();
 
@@ -1214,15 +986,10 @@ export async function saveInvoice(
       );
     }
 
-    if (
-      invoice.access_key &&
-      !/^\d{44}$/.test(
-        invoice.access_key
-      )
-    ) {
-      throw new Error(
-        'Chave NF-e inválida: digite 44 números.'
-      );
+    if (selection && (existing?.updated_at !== selection.invoiceVersion ||
+        selection.items.some(item => !db.materials.some(m => m.id===item.id &&
+          m.block_id===item.block_id && m.updated_at===item.updated_at)))) {
+      throw new Error('A seleção mudou. Atualize os dados e revise a nota.');
     }
 
     const unique =
@@ -1330,7 +1097,7 @@ export async function saveInvoice(
 
   const { data, error } =
     await supabase.rpc(
-      'nf_save_invoice',
+      selection ? 'nf_save_invoice_checked' : 'nf_save_invoice',
       {
         p_id: invoice.id || null,
         p_number: invoice.number,
@@ -1339,7 +1106,11 @@ export async function saveInvoice(
         p_issued_on:
           invoice.issued_on || today(),
         p_notes: invoice.notes || '',
-        p_material_ids: materialIds
+        p_material_ids: materialIds,
+        ...(selection && {
+          p_invoice_version: selection.invoiceVersion || null,
+          p_versions: Object.fromEntries(selection.items.map(m => [m.id,m.updated_at]))
+        })
       }
     );
 
@@ -1410,87 +1181,37 @@ export async function deleteInvoice(
   fail(error);
 }
 
-export function mergeView(raw) {
-  const siteMap = new Map(
-    raw.sites.map(site => [
-      site.id,
-      site
-    ])
-  );
-
-  const blockMap = new Map(
-    raw.blocks.map(block => [
-      block.id,
-      block
-    ])
-  );
-
-  const invoiceMap = new Map(
-    raw.invoices.map(invoice => [
-      invoice.id,
-      invoice
-    ])
-  );
-
-  const linkMap = new Map(
-    raw.invoice_materials.map(link => [
-      link.material_id,
-      link
-    ])
-  );
-
-  const materials = raw.materials.map(
-    material => {
-      const link = linkMap.get(
-        material.id
-      );
-
-      const invoice =
-        link &&
-        invoiceMap.get(
-          link.invoice_id
-        );
-
-      return {
-        ...material,
-        invoice_id:
-          link?.invoice_id || null,
-        invoice_number:
-          invoice?.number || '',
-        invoice_issued_on:
-          invoice?.issued_on || '',
-        site_name:
-          siteMap.get(
-            material.site_id
-          )?.name || '',
-        block_name:
-          blockMap.get(
-            material.block_id
-          )?.name || ''
-      };
+function indexLinks(links) {
+  const byMaterial = new Map();
+  for (const link of links) {
+    const previous = byMaterial.get(link.material_id);
+    if (previous && previous.invoice_id !== link.invoice_id) {
+      throw new Error('Vínculos fiscais conflitantes. Atualize e confira o diagnóstico antes de editar.');
     }
-  );
+    byMaterial.set(link.material_id, link);
+  }
+  return byMaterial;
+}
 
-  const invoices = raw.invoices.map(
-    invoice => ({
-      ...invoice,
-      material_ids:
-        raw.invoice_materials
-          .filter(
-            link =>
-              link.invoice_id ===
-              invoice.id
-          )
-          .map(
-            link =>
-              link.material_id
-          )
-    })
-  );
-
-  return {
-    ...raw,
-    materials,
-    invoices
-  };
+export function mergeView(raw) {
+  const sites = new Map(raw.sites.map(s => [s.id,s]));
+  const invoices = new Map(raw.invoices.map(n => [n.id,{...n,material_ids:[],items:[]}]));
+  const links = indexLinks(raw.invoice_materials);
+  const materials = uniqueMaterials(raw.materials).map(m => {
+    const invoiceId = links.get(m.id)?.invoice_id || null;
+    const nf = invoices.get(invoiceId);
+    const item = {
+      ...m, invoice_id: invoiceId, invoice_number: nf?.number || '',
+      invoice_issued_on: nf?.issued_on || '', site_name: sites.get(m.site_id)?.name || ''
+    };
+    if (nf) {
+      nf.material_ids.push(m.id);
+      nf.items.push(item);
+    }
+    return item;
+  });
+  const entries = indexBlocks(raw.blocks,materials);
+  const labels = new Map(entries.map(({block})=>[block.id,block.visual ? block.label : '']));
+  for (const item of materials) item.block_name = labels.get(item.block_id) || '';
+  return {...raw, materials, invoices:[...invoices.values()], invoice_materials:[...links.values()], entries};
 }

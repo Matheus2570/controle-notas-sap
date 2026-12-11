@@ -42,4 +42,9 @@ Thumbs.db
 *.7z
 *.bak
 *.backup
+*.dump
+**/papeis.sql
+**/manifesto-backup.json
+**/NotaFlow/Backups/
+prod-ca-*.crt
 *~

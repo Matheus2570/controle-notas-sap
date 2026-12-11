@@ -2,22 +2,24 @@
 
 Aplicativo React + Vite + Supabase para controle de materiais SAP, Forms, blocos de trabalho e notas fiscais.
 
-**Exportação Excel:** relatórios XLSX completos ou filtrados, com materiais, notas e resumo. Veja [Chave NF-e e relatório Excel](EXPORTACAO-EXCEL.md). Este complemento não exige SQL adicional.
+**Atualização para banco existente.** Leia o [guia de implantação e reversão](docs/IMPLANTACAO.md). Confira [DIAGNOSTICO.sql](supabase/DIAGNOSTICO.sql) antes e depois. O SQL incremental é [EVOLUCAO_OPERACIONAL.sql](supabase/EVOLUCAO_OPERACIONAL.sql). A API usa [API_LEITURA.sql](supabase/API_LEITURA.sql) separadamente. Valide em homologação e obtenha autorização para produção.
 
-**Banco já existente:** leia [Correção dos blocos temporários](CORRECAO-BLOCOS-LEIA-PRIMEIRO.md) e execute somente [CORRIGIR_BLOCOS_TEMPORARIOS.sql](supabase/CORRIGIR_BLOCOS_TEMPORARIOS.sql) antes de publicar esta atualização. Preserve a instalação atual; não execute o reset nem recrie o banco.
+**API de consulta.** Consulte [API.md](docs/API.md), [OpenAPI](docs/openapi.yaml), [integração do HTML](docs/INTEGRACAO-HTML.md), [exemplo](examples/consulta-api.html) e [prompt do Copilot](PROMPT-INTEGRACAO-COPILOT.md). O backend lê o Supabase a cada requisição autenticada. O navegador do consumidor usa o seu próprio proxy autenticado.
+
+**Excel.** Veja [chave NF-e e relatório](EXPORTACAO-EXCEL.md).
 
 ## O que está incluído
 
 - Visão geral com indicadores e últimos lançamentos, botão **Ver todos** funcional.
 - Lançamentos: cadastro, edição, exclusão, busca global, filtros por status/processo/site/data/NF, ordenação **antes** da paginação, exportação CSV e importação por copiar/colar do Excel.
 - Blocos: cada material possui um `block_id` e status **próprio**, seleção por identificador único, criação/renomeação, movimentação, alteração do status apenas dos itens do bloco selecionado.
-- Notas fiscais: número, data, chave de 44 dígitos opcional, vínculo de **1 a 4 materiais**; sincronização de status ao criar, editar ou excluir. Exclusão de nota **não exclui os materiais**.
+- Notas fiscais: número, data, chave de 44 dígitos opcional, vínculo de **um ou mais materiais**, inclusive de blocos e processos diferentes; sincronização de status ao criar, editar ou excluir. Exclusão de nota **não exclui os materiais**.
 - Consulta SAP / Forms, histórico e cadastro de sites.
 - Login Supabase Auth, permissões `admin` / `viewer`, RLS; demo local automática sem Supabase.
 
 ## Primeiro teste (sem banco)
 
-1. Instale Node.js 20+ e execute `npm install` e `npm run dev`.
+1. Com Node.js 22, execute `npm ci`. Se já existir configuração local, siga o [modo de teste isolado](docs/IMPLANTACAO.md#testes-e-publicação) antes de iniciar o Vite.
 2. Acesse o endereço mostrado pelo Vite. Sem `.env`, você verá o **modo demonstração**.
 3. Vá em **Configurações** e adicione um site. Depois cadastre materiais em **Lançamentos**, organize os **Blocos** e registre as **Notas fiscais**.
 4. O modo demonstração salva os dados localmente no navegador (não na nuvem). A opção **Zerar demonstração** apaga apenas esses dados locais, com confirmação.
@@ -46,8 +48,8 @@ Aplicativo React + Vite + Supabase para controle de materiais SAP, Forms, blocos
 ### Regras importantes
 
 - Cada material tem status individual, por isso a alteração de um bloco não altera os materiais de outros blocos, mesmo que compartilhem SAP ou Forms.
-- `nf_invoice_materials` impõe vínculo único por material. O trigger de validação usa bloqueio de linha para garantir o máximo de quatro materiais por NF, mesmo com edições concorrentes.
-- O RPC `nf_save_invoice` grava a nota e os vínculos em **uma transação** e as políticas RLS impedem que um `viewer` grave mesmo manipulando JavaScript.
+- `nf_invoice_materials` tem PK composta e um vínculo único por material. O editor aceita N lançamentos e usa o UUID da NF. Uma mesma numeração fiscal pode ocorrer em documentos diferentes.
+- A RPC `nf_save_invoice_checked` valida versões antes de chamar `nf_save_invoice` na mesma transação. As políticas RLS restringem escritas a administradores. O editor preserva os 44 dígitos sem truncamento e aceita separadores.
 - Ao excluir ou remover material de uma nota, seu status anterior é restaurado automaticamente. Um material com NF vinculada pode ficar `nota_recebida` ou `concluido`, mas não pode voltar para `rascunho`/`solicitado` sem desvincular a nota.
 - Exclusão de material que está em nota é impedida pelo banco.
 - Audite operações em `nf_activity`; os registros são gerados por triggers, sem permissão direta de escrita no navegador.
@@ -58,7 +60,7 @@ Cole **sem cabeçalho**, na ordem: SAP | Forms | Descrição | Processo (`3d`, `
 
 ## Publicação
 
-`npm run build` gera a pasta `dist`. Compatível com Cloudflare Pages (build `npm run build`, saída `dist`) ou Vercel. Configure as duas variáveis `VITE_` no serviço. Use as regras de acesso compatíveis com dados corporativos e consulte as políticas da sua empresa antes de publicar informações internas. O modo demo não compartilha dados entre computadores.
+O Vite gera a interface em `dist` com `npm run build`. Na Vercel publique o projeto completo com funções Node em `api/v1`. O [guia](docs/IMPLANTACAO.md) detalha homologação, permissões e configuração. O site usa as duas chaves públicas do Vite. A API exige variáveis privadas exclusivas de servidor descritas em [API.md](docs/API.md). Não publique arquivos de ambiente.
 
 ## Verificações
 
@@ -72,8 +74,6 @@ Esta versão **não apaga** dados antigos nem importa automaticamente os bancos 
 
 O fluxo continua **A pedir → Pedido no SAP → Nota recebida → Concluído**. O cadastro organiza somente os materiais novos elegíveis; itens retirados manualmente permanecem sem bloco. É possível escolher Sem bloco já no cadastro, misturar CNC/3D manualmente, renomear e ordenar os grupos. Encerrar ou excluir um bloco pede confirmação e preserva materiais, notas e vínculos fiscais.
 
-A tela Blocos separa grupos aguardando solicitação, pedidos no SAP, materiais sem bloco e Notas recebidas. A numeração usa o primeiro número livre entre os blocos existentes. A seção de notas é uma consulta, sem criar agrupamentos físicos. Veja regras e cenários no [guia da correção](CORRECAO-BLOCOS-LEIA-PRIMEIRO.md).
-
-O histórico compacto e a consulta de armazenamento da versão 2.5 continuam no SQL consolidado. Seus arquivos antigos foram substituídos por `BANCO.sql` para novas instalações; eles não são necessários para aplicar a correção de blocos ao banco atual.
+A grade mostra somente blocos com pendências. A numeração visual parte de 001 antes dos filtros. Uma nota parcial preserva o grupo e separa os valores pendentes, visíveis e vinculados. Não há limite manual de materiais. O agrupamento automático continua sugerindo lotes de até quatro. O encerramento explícito atua pelo UUID e preserva os vínculos fiscais.
 
 `npm test` inclui testes dos gatilhos e das políticas RLS em PostgreSQL local em memória. `npm run test:e2e` verifica a interface em desktop e celular usando somente dados de demonstração isolados. O CI executa os testes de regras/banco e o build antes da integração.

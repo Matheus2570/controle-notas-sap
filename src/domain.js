@@ -6,11 +6,60 @@ export const today = () => new Date().toLocaleDateString('en-CA');
 export const id = () => globalThis.crypto?.randomUUID?.() ?? `id-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 export const money = value => Number(value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 export const dateLabel = value => value ? String(value).slice(0,10).split('-').reverse().join('/') : '—';
-export const itemTotal = item => Number(item.quantity||0)*Number(item.unit_price||0);
+// quantity numeric(12,3) × unit_price numeric(14,2). Arredonde cada linha
+// uma vez para centavos, mantendo soma e linhas exibidas em acordo.
+const lineCents = item => {
+  const qty = Math.round(Number(item.quantity || 0) * 1000);
+  const price = Math.round(Number(item.unit_price || 0) * 100);
+  if (!Number.isSafeInteger(qty) || !Number.isSafeInteger(price)) throw new Error('Quantidade ou preço fora da faixa suportada.');
+  return (BigInt(qty) * BigInt(price) + 500n) / 1000n;
+};
+export const itemTotal = item => Number(lineCents(item)) / 100;
+export const materialTotal = rows => Number(rows.reduce((sum,m) => sum + lineCents(m), 0n)) / 100;
+export const normalizeAccessKey = value => String(value ?? '').replace(/[\s./-]+/g,'');
 export const normalizeKey = v => String(v||'').trim().toLocaleLowerCase('pt-BR');
 export const isReceivedMaterial = material => Boolean(material.invoice_id)||['nota_recebida','concluido'].includes(material.status);
-export const canGroupMaterial = material => !material.block_id&&!material.invoice_id&&['rascunho','solicitado'].includes(material.status);
-export const blockStage = materials => materials.length&&materials.every(isReceivedMaterial)?'received':materials.some(m=>m.status==='solicitado'&&!m.invoice_id)?'requested':'pending';
+export const isPending = m => !m.invoice_id && ['rascunho','solicitado'].includes(m.status);
+export const canGroupMaterial = material => !material.block_id && isPending(material);
+export function blockStage(materials) {
+  const pending = materials.filter(isPending);
+  if (!pending.length) return materials.length ? 'received' : 'empty';
+  return pending.some(m => m.status === 'solicitado') ? 'requested' : 'pending';
+}
+
+export function uniqueMaterials(materials) {
+  const byId = new Map();
+  for (const m of materials) {
+    if (!m.id) throw new Error('Material sem identificador. Atualize os dados.');
+    const other = byId.get(m.id);
+    if (other && (other.block_id !== m.block_id || other.updated_at !== m.updated_at)) {
+      throw new Error('Uma movimentação ocorreu durante a leitura. Atualize os dados.');
+    }
+    byId.set(m.id, m);
+  }
+  return [...byId.values()];
+}
+
+// Uma só lista ordenada antes dos filtros. Nunca se persiste o rótulo visual.
+export function indexBlocks(blocks, materials) {
+  const ordered = [...new Map(blocks.map(b=>[b.id,b])).values()].sort((a,b) =>
+    (a.position || 0) - (b.position || 0) ||
+    String(a.created_at || '').localeCompare(String(b.created_at || '')) ||
+    String(a.id).localeCompare(String(b.id)));
+  const byId = new Map(ordered.map(b=>[b.id, []]));
+  for (const m of uniqueMaterials(materials)) {
+    if (m.block_id) byId.get(m.block_id)?.push(m);
+  }
+  let number = 0;
+  return ordered.map(block => {
+    const members = byId.get(block.id);
+    const pending = members.filter(isPending);
+    const visual = pending.length ? String(++number).padStart(3,'0') : null;
+    const suffix = block.name.trim().replace(/^BLOCO\s+\d+(?:\s*[—–-]\s*|$)/i, '');
+    const label = visual ? [`BLOCO ${visual}`,suffix].filter(Boolean).join(' — ') : block.name;
+    return {block:{...block,visual,label}, members, pending, stage:blockStage(members)};
+  });
+}
 // Nomes legados com sufixo também reservam seu número. A posição não define o nome.
 export const blockNumber = name => {
   const match=String(name||'').trim().match(/^BLOCO\s+([0-9]+)(?:\s*[—–-].*)?$/i);
@@ -58,8 +107,16 @@ export const sortMaterials = (rows,sort='recent') => [...rows].sort((a,b)=>{
 });
 export const validateInvoiceSelection = (ids,materials,currentInvoiceId=null) => {
   const unique=[...new Set(ids)];
-  if(!unique.length||unique.length>4) throw new Error('Selecione de 1 a 4 materiais por nota fiscal.');
-  unique.forEach(k=>{const m=materials.find(v=>v.id===k);if(!m)throw new Error('Material não encontrado.');if(m.status!=='solicitado'&&!(currentInvoiceId&&m.invoice_id===currentInvoiceId))throw new Error('Solicite o material no SAP (status Pedido) antes de vincular a nota fiscal.');if(m.invoice_id&&m.invoice_id!==currentInvoiceId)throw new Error('Este material já está vinculado a outra nota.');});
+  if(!unique.length) throw new Error('Selecione ao menos um material por nota fiscal.');
+  if(unique.length!==ids.length) throw new Error('Materiais duplicados na nota.');
+  const byId=new Map(materials.map(m=>[m.id,m]));
+  for (const k of unique) {
+    const m=byId.get(k);
+    if(!m) throw new Error('Material não encontrado.');
+    if(m.invoice_id && m.invoice_id!==currentInvoiceId) throw new Error('Este material já está vinculado a outra nota.');
+    if(m.status!=='solicitado' && !(currentInvoiceId && m.invoice_id===currentInvoiceId))
+      throw new Error('Solicite o material no SAP (status Pedido) antes de vincular a nota fiscal.');
+  }
   return unique;
 };
 export const parseExcel = input => String(input||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map((line,i)=>{

@@ -10,7 +10,13 @@ test('ordena todos os registros antes de paginar, por valor',()=>assert.deepEqua
 test('filtro pesquisa por SAP/Forms/descrição sem depender do bloco',()=>assert.deepEqual(fixtures.filter(m=>matches(m,{search:'862',process:'3d'},[])).map(x=>x.id),['c']));
 test('status é dado individual de cada material e blocos são identificados por ID',()=>{const edited=fixtures.map(m=>m.block_id==='b1'?{...m,status:'concluido'}:m);assert.equal(edited[1].status,'rascunho');assert.deepEqual(edited.filter(x=>x.status==='concluido').map(x=>x.id),['a','c']);});
 test('link de nota e exclusão restauram o status original',()=>{const linked=transitionOnLink(fixtures[0]);assert.equal(linked.status,'nota_recebida');assert.equal(transitionOnUnlink(linked).status,'solicitado');});
-test('impede quinta linha e material com outra nota',()=>{assert.throws(()=>validateInvoiceSelection(['a','b','c','d','e'],fixtures),/1 a 4/);assert.throws(()=>validateInvoiceSelection(['a'],[{...fixtures[0],invoice_id:'nf1'}],'nf2'),/outra nota/);});
+test('nota aceita N materiais distintos e recusa vazios, duplicados e itens de outra NF',()=>{
+ const materials=Array.from({length:55},(_,i)=>({...fixtures[0],id:String(i)}));
+ assert.equal(validateInvoiceSelection(materials.map(m=>m.id),materials).length,55);
+ assert.throws(()=>validateInvoiceSelection([],fixtures),/ao menos/);
+ assert.throws(()=>validateInvoiceSelection(['a','a'],fixtures),/duplicados/);
+ assert.throws(()=>validateInvoiceSelection(['a'],[{...fixtures[0],invoice_id:'nf1'}],'nf2'),/outra nota/);
+});
 test('importação por colagem tabulada mantém preço brasileiro',()=>{const [a]=parseExcel('100\t859\tPeça\tcnc\t2\t45,90');assert.equal(a.unit_price,45.9);assert.equal(itemTotal(a),91.8);});
 test('CSV inclui Forms e SAP',()=>{const csv=toCsv([fixtures[0]]);assert.match(csv,/859/);assert.match(csv,/100/);});
 test('nota só aceita materiais previamente solicitados no SAP',()=>{

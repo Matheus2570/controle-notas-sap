@@ -1,4 +1,4 @@
-import {STATUS_NAMES,PROCESS_NAMES,itemTotal,matches,sortMaterials} from './domain.js';
+import {STATUS_NAMES,PROCESS_NAMES,itemTotal,materialTotal as total,uniqueMaterials,matches,sortMaterials} from './domain.js';
 
 const navy='17263F',blue='335FEA',pale='EFF4FC';
 const text=value=>value==null?'':String(value);
@@ -9,7 +9,7 @@ export function reportData(raw,{filtered=false,filters={},sort='recent',invoiceS
   const links=new Map(raw.invoice_materials.map(l=>[l.material_id,l]));
   const searchInvoices=new Set();
   if(invoiceSearch){const query=invoiceSearch.toLocaleLowerCase('pt-BR');for(const nf of invoices.values())if([nf.number,nf.access_key].some(v=>text(v).toLocaleLowerCase('pt-BR').includes(query)))searchInvoices.add(nf.id);for(const m of raw.materials)if([m.sap_code,m.forms_code,m.description].some(v=>text(v).toLocaleLowerCase('pt-BR').includes(query)))searchInvoices.add(links.get(m.id)?.invoice_id);}
-  let materials=[...new Map(raw.materials.map(m=>[m.id,m])).values()].map(m=>{
+  let materials=uniqueMaterials(raw.materials).map(m=>{
     const link=links.get(m.id),nf=invoices.get(link?.invoice_id),site=sites.get(m.site_id);
     return {...m,site_name:site?.name||'',block_name:blocks.get(m.block_id)?.name||'',invoice_id:nf?.id||null,invoice_number:nf?.number||'',site,invoice:nf,link};
   });
@@ -24,11 +24,16 @@ export async function buildWorkbook(raw,options={}){
   const ExcelJS=(await import('exceljs')).default;
   const book=new ExcelJS.Workbook();book.creator='NotaFlow';book.created=options.now||new Date();
   const {materials,notes}=reportData(raw,options);
-  const total=items=>items.reduce((sum,m)=>sum+itemTotal(m),0);
   const originalById=new Map(raw.materials.map(m=>[m.id,m]));
   const invoiceByMaterial=new Map(raw.invoice_materials.map(l=>[l.material_id,l.invoice_id]));
-  const invoiceTotals=new Map();
-  for(const m of originalById.values()){const nf=invoiceByMaterial.get(m.id);if(nf)invoiceTotals.set(nf,(invoiceTotals.get(nf)||0)+itemTotal(m));}
+  const groups=new Map();
+  for(const m of originalById.values()){
+    const id=invoiceByMaterial.get(m.id);
+    if(!id)continue;
+    if(!groups.has(id))groups.set(id,[]);
+    groups.get(id).push(m);
+  }
+  const invoiceTotals=new Map([...groups].map(([id,items])=>[id,total(items)]));
   const stamp=book.created.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});
   function sheet(name,columns,values){
     const ws=book.addWorksheet(name,{views:[{state:'frozen',ySplit:4}],properties:{defaultRowHeight:24}});

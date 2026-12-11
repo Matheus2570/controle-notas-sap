@@ -35,3 +35,14 @@ test('erro de leitura fiscal é propagado, sem devolver vínculos incompletos',a
   const query={select(){return query;},order(){return query;},async range(){return {data:null,error:{message:'Falha ao consultar vínculos'}};}};
   await assert.rejects(()=>fetchAll('invoice_materials',{from:()=>query}),/Falha ao consultar vínculos/);
 });
+
+test('paginação respeita instalações com limite de linhas menor e recusa lote incompleto',async()=>{
+  const data=Array.from({length:7},(_,i)=>({id:i+1}));
+  const query={select(){return query;},order(){return query;},async range(start){
+    return {data:data.slice(start,start+2),count:7,error:null};
+  }};
+  const client={from:()=>query};
+  assert.deepEqual(await fetchAll('materials',client),data);
+  data.pop();
+  await assert.rejects(()=>fetchAll('materials',client),/durante a leitura/);
+});

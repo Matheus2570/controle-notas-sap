@@ -5,8 +5,8 @@ import {PGlite} from '@electric-sql/pglite';
 
 // PostgreSQL real em WebAssembly, somente em memória. Não acessa o Supabase.
 const banco=readFileSync(new URL('../supabase/BANCO.sql',import.meta.url),'utf8').replaceAll('\r\n','\n');
-const migration=readFileSync(new URL('../supabase/CORRIGIR_BLOCOS_TEMPORARIOS.sql',import.meta.url),'utf8').replaceAll('\r\n','\n');
-const core=migration.slice(migration.indexOf('ALTER TABLE'),migration.lastIndexOf('COMMIT;'));
+const migration=readFileSync(new URL('../supabase/EVOLUCAO_OPERACIONAL.sql',import.meta.url),'utf8').replaceAll('\r\n','\n');
+const core=migration.slice(migration.indexOf('-- Vínculo único'),migration.lastIndexOf('COMMIT;'));
 const adminId='10000000-0000-0000-0000-000000000001';
 const viewerId='10000000-0000-0000-0000-000000000002';
 const siteId='20000000-0000-0000-0000-000000000001';
@@ -95,15 +95,16 @@ test('PostgreSQL: todos os blocos excluídos reiniciam em 001 e lacunas são reu
   for(const block of await blocks())await db.query('SELECT public.nf_close_block($1)',[block.id]);
   await insert([material('3d')]);assert.equal((await blocks())[0].name,'BLOCO 001');
 });
-test('PostgreSQL: Misto — Pt2 aceita CNC/3D, preserva nome e limita quatro em RPC e API direta',async()=>{
+test('PostgreSQL: Misto — Pt2 aceita CNC/3D, preserva nome sem limite manual em RPC e edição direta',async()=>{
   const items=[material(),material('3d'),material('outro'),material('3d')];await insert(items);
   const blockId=(await materials()).find(m=>m.id===items[0].id).block_id;
   await db.query("UPDATE public.nf_blocks SET name='Misto — Pt2',auto_created=false WHERE id=$1",[blockId]);
   await db.query('SELECT public.nf_move_materials($1,$2)',[items.slice(0,4).map(m=>m.id),blockId]);
   const fifth=material('3d');await insert([fifth]);
-  await expectFailure('SELECT public.nf_move_materials($1,$2)',[[fifth.id],blockId],/4 materiais/);
-  await expectFailure('UPDATE public.nf_materials SET block_id=$1 WHERE id=$2',[blockId,fifth.id],/4 materiais/);
-  assert.equal((await blocks()).find(b=>b.id===blockId).name,'Misto — Pt2');assert.equal((await materials()).filter(m=>m.block_id===blockId).length,4);
+  await db.query('SELECT public.nf_move_materials($1,$2)',[[fifth.id],blockId]);
+  const sixth=material();await insert([sixth]);
+  await db.query('UPDATE public.nf_materials SET block_id=$1 WHERE id=$2',[blockId,sixth.id]);
+  assert.equal((await blocks()).find(b=>b.id===blockId).name,'Misto — Pt2');assert.equal((await materials()).filter(m=>m.block_id===blockId).length,6);
 });
 test('PostgreSQL: organização não preenche blocos misturados, faturados ou com outra etapa',async()=>{
   const a=material(),b=material('3d');await insert([a,b]);
@@ -142,4 +143,68 @@ test('PostgreSQL: migração reaplicada preserva todos os dados, políticas e us
   };
   const before=await snapshot();await db.exec(core);await db.exec(core);assert.deepEqual(await snapshot(),before);
   assert.ok(banco.includes(core.trim()),'Instalação nova e migração devem conter a mesma correção');
+});
+
+for(const n of [1,4,9,20,61])test(`PostgreSQL: NF com ${n} materiais e número repetido, edita, encerra e exporta integralmente`,async()=>{
+  const batch=Array.from({length:n},(_,i)=>material(i%2?'3d':'cnc',{status:'solicitado',sap_code:'00077',forms_code:'0002'}));
+  const another=material('outro',{status:'solicitado',auto_group_on_insert:false});
+  await insert([...batch,another]);
+  const ids=batch.map(m=>m.id), key='0'+'8'.repeat(43);
+  const versions=(await rows('select jsonb_object_agg(id,updated_at) as v from public.nf_materials'))[0].v;
+  const [{id}]=await rows("select public.nf_save_invoice_checked(null,'00001',$1,current_date,'',$2,$3,null) id",[key.match(/.{4}/g).join(' '),ids,JSON.stringify(versions)]);
+  await db.query("select public.nf_save_invoice(null,'00001','',current_date,'',$1)",[[another.id]]);
+  const linkIds=async()=>(await rows('select material_id from public.nf_invoice_materials where invoice_id=$1',[id])).map(m=>m.material_id).sort();
+  assert.deepEqual(await linkIds(),ids.toSorted());
+  await db.query("select public.nf_save_invoice($1,'00001',$2,current_date,'editada',$3)",[id,key,ids]);
+  for(const block of await blocks())await db.query('select public.nf_close_block($1)',[block.id]);
+  assert.deepEqual(await linkIds(),ids.toSorted());
+  const raw={materials:await materials(),blocks:await blocks(),sites:await rows('select * from public.nf_sites'),invoices:await rows('select * from public.nf_invoices'),invoice_materials:await rows('select * from public.nf_invoice_materials')};
+  assert.equal(raw.invoices.length,2);assert.ok(raw.materials.every(m=>m.status==='nota_recebida'&&!m.block_id));
+  const {mergeView}=await import('../src/store.js');
+  assert.equal(mergeView(raw).invoices.find(nf=>nf.id===id).items.length,n);
+  const {buildWorkbook}=await import('../src/excel.js');
+  const book=await buildWorkbook(raw);
+  const ExcelJS=(await import('exceljs')).default;
+  const parsed=new ExcelJS.Workbook();await parsed.xlsx.load(await book.xlsx.writeBuffer());
+  const sheet=parsed.worksheets[0];
+  const exported=sheet.getRows(5,n+1).filter(row=>row.getCell(27).value===id);
+  assert.equal(exported.length,n);
+  for(const row of exported){
+    assert.deepEqual([2,3,23,24,28].map(i=>row.getCell(i).value),['00077','0002','00001',key,n*25]);
+  }
+});
+test('PostgreSQL: edição concorrente, NF incompleta e movimentação de faturado falham atomicamente',async()=>{
+  const a=material('cnc',{status:'solicitado'}),b=material('3d',{status:'solicitado'}),c=material();
+  await insert([a,b,c]);
+  const query="select public.nf_save_invoice(null,'001','',current_date,'',$1) as id";
+  await expectFailure(query,[[a.id,c.id]],/Solicite/);
+  await expectFailure(query,[[a.id,a.id]],/duplicados/);
+  await expectFailure("select public.nf_save_invoice_checked(null,'001','',current_date,'',$1,$2,null)",[[a.id],JSON.stringify({[a.id]:'2020-01-01T00:00:00Z'})],/seleção/);
+  assert.equal((await rows('select * from public.nf_invoices')).length,0);
+  const [{id}]=await rows(query,[[a.id,b.id]]);
+  await expectFailure("select public.nf_save_invoice($1,'002','',current_date,'',$2)",[id,[a.id,c.id]],/Solicite/);
+  await expectFailure("select public.nf_move_materials($1,null)",[[c.id,a.id]],/pendentes/);
+  const target=(await materials()).find(m=>m.id===c.id).block_id;
+  await expectFailure("update public.nf_materials set block_id=$1 where id=$2",[target,a.id],/pendentes/);
+  assert.equal((await rows('select * from public.nf_invoice_materials')).length,2);
+  assert.equal((await rows('select * from public.nf_invoices'))[0].number,'001');
+  await db.query("select public.nf_save_invoice($1,'001','',current_date,'',$2)",[id,[a.id]]);
+  assert.equal((await materials()).find(m=>m.id===b.id).status,'solicitado');
+});
+
+test('PostgreSQL: movimentação e status rejeitam versões obsoletas antes de alterar o lote',async()=>{
+  const batch=Array.from({length:20},()=>material());await insert(batch);
+  const ids=batch.map(m=>m.id);
+  const versions=(await rows("select jsonb_object_agg(id,updated_at) as v from public.nf_materials"))[0].v;
+  const obsolete=JSON.stringify({...versions,[ids[0]]:'2020-01-01T00:00:00Z'});
+  const status="select public.nf_apply_selection($1,$2,'status','solicitado',null)";
+  const move="select public.nf_apply_selection($1,$2,'move',null,null)";
+  await expectFailure(status,[ids,obsolete],/mudaram/);
+  await expectFailure(move,[ids,obsolete],/mudaram/);
+  assert.ok((await materials()).every(m=>m.status==='rascunho'&&m.block_id));
+  await db.query(status,[ids,JSON.stringify(versions)]);
+  await db.query(move,[ids,JSON.stringify(versions)]);
+  assert.ok((await materials()).every(m=>m.status==='solicitado'&&!m.block_id));
+  await db.query("SELECT set_config('request.jwt.claim.sub',$1,false)",[viewerId]);
+  await expectFailure(status,[ids,JSON.stringify(versions)],/permissão/);
 });

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consulta de peças | NotaFlow</title>
+<style>
+  *{box-sizing:border-box}body{margin:0;background:#f4f7fb;color:#162640;font:16px/1.55 system-ui,sans-serif}
+  main{max-width:960px;padding:clamp(18px,5vw,56px) 18px;margin:auto}
+  header{border-bottom:1px solid #d1dded;margin-bottom:26px;padding-bottom:24px}
+  small{color:#3159bd;font-weight:700;letter-spacing:.1em}h1,h2,p{margin:0}h1{font-size:clamp(27px,5vw,38px);letter-spacing:-.04em}
+  p{color:#536781}form,article{border:1px solid #d7e1f1;background:white;border-radius:14px;padding:20px}
+  form{display:flex;flex-wrap:wrap;align-items:end;gap:14px}label{font-weight:600;flex:1 1 155px;font-size:14px}
+  input,button{border-radius:8px;font:inherit;padding:10px 14px;border:1px solid #c8d4e5;min-height:44px}
+  input{width:100%;margin-top:6px}button{background:#2b53c8;color:white;cursor:pointer;border:0;font-size:14px;font-weight:600}
+  button:disabled{opacity:.55;cursor:wait}#feedback{margin:20px 0;font-weight:500}#feedback.error{color:#aa2237}
+  article{margin:10px 0;overflow-wrap:anywhere}h2{font-size:18px;margin-bottom:4px}strong{color:#234794}
+  #more{margin:14px auto}code{font-size:13px;color:#526685}@media(max-width:540px){form>*{flex:1 1 100%}}
+</style>
+<script src="consulta-api.js" defer></script>
+</head>
+<body>
+<main>
+  <header><small>NOTAFLOW · INTEGRAÇÃO</small><h1>Consulta de peças</h1>
+    <p>Combine os campos para refinar a busca. Cada resultado representa um lançamento.</p>
+  </header>
+  <form id="search">
+    <label>Código SAP<input name="codigo_sap" maxlength="80" placeholder="00077"></label>
+    <label>Forms<input name="codigo_forms" maxlength="80" placeholder="003"></label>
+    <label>Descrição<input name="descricao" maxlength="150" placeholder="Espaçador"></label>
+    <button type="submit">Consultar</button>
+  </form>
+  <p id="feedback" role="status">Preencha pelo menos um campo.</p>
+  <section id="results" aria-label="Lançamentos"></section>
+  <button id="more" type="button" hidden>Carregar mais</button>
+</main>
+</body>
+</html>

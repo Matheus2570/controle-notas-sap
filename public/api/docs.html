@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NotaFlow | API de consulta</title>
+<style>
+*{box-sizing:border-box}body{color:#152740;font:16px/1.6 system-ui,sans-serif;background:#f4f7fc;margin:0}
+main{max-width:960px;margin:auto;padding:clamp(18px,5vw,52px) 18px}
+h1{font-size:clamp(29px,5vw,45px);line-height:1.2;margin:14px 0;letter-spacing:-.045em}
+h2{margin:28px 0 12px}small{letter-spacing:.14em;font-weight:700;color:#305ac1}
+a{color:#244fb8}p{max-width:76ch;color:#44546d}nav{display:flex;gap:16px;flex-wrap:wrap}
+details{margin:10px 0;border:1px solid #d5dfef;border-radius:12px;background:white;padding:16px;overflow-wrap:anywhere}
+summary{cursor:pointer;font-weight:650;color:#203e72}summary code{margin-right:12px}
+pre{background:#17283f;color:#f2f6ff;padding:18px;overflow:auto;border-radius:10px;font-size:14px}
+dt{font-weight:650;margin-top:8px}dd{margin-left:0;color:#415570}
+</style>
+</head>
+<body><main>
+<small>NOTAFLOW · REST V1</small><h1>Consulta de peças</h1>
+<nav><a href="#rotas">Rotas</a><a href="#dados">Campos</a><a href="#erros">Erros</a><a href="/api/openapi.yaml" download>Baixar OpenAPI 3.1</a></nav>
+<p>O backend autorizado envia <code>Authorization: Bearer &lt;token&gt;</code>. Mantenha a credencial no servidor.
+Cada GET lê o banco atual. O sistema externo decide quando consultar.</p>
+<pre>GET /api/v1/pecas?codigo_sap=00077&amp;processo=3d&amp;page=1&amp;limit=50</pre>
+<h2 id="rotas">Rotas de leitura</h2>
+<section id="paths"></section>
+<h2 id="dados">Campos do lançamento</h2>
+<p>O SAP pode se repetir. Diferencie os lançamentos pelo UUID. NF recebida não comprova envio. Chave fiscal e valores dependem das permissões. Campos indisponíveis usam <code>null</code>.</p>
+<section id="fields"></section>
+<h2 id="erros">Respostas de erro</h2>
+<dl id="errors"></dl>
+<p role="alert" id="failure"></p>
+</main>
+<script type="module">
+function add(parent,tag,text){
+  const node=document.createElement(tag);
+  node.textContent=text;
+  parent.append(node);
+  return node;
+}
+function describe(schema){
+  const choices=schema.enum?.join(' · ');
+  const type=Array.isArray(schema.type)?schema.type.join(' ou '):schema.type;
+  const limit=schema.maximum?' · '+schema.minimum+' a '+schema.maximum+' · padrão '+schema.default:'';
+  const length=schema.maxLength?' · até '+schema.maxLength+' caracteres':'';
+  const info=schema.format||choices||'';
+  return [type,info,schema.description].filter(Boolean).join(' · ')+limit+length;
+}
+try{
+  const spec=await (await fetch('/api/openapi.yaml')).json();
+  for(const [path,{get}] of Object.entries(spec.paths)){
+    const section=add(document.querySelector('#paths'),'details','');
+    section.open=path==='/pecas';
+    const summary=add(section,'summary','');
+    add(summary,'code','GET /api/v1'+path);
+    summary.append(get.summary);
+    const list=add(section,'dl','');
+    for(const param of get.parameters){
+      add(list,'dt',param.name);
+      add(list,'dd',param.description?param.description+' '+describe(param.schema):describe(param.schema));
+    }
+    add(section,'pre',JSON.stringify(get.responses['200'].content['application/json'].schema.properties,null,2));
+  }
+  for(const [key,value] of Object.entries(spec.components.schemas.Peca.properties)){
+    const section=add(document.querySelector('#fields'),'details','');
+    add(section,'summary',key+' · '+describe(value));
+    add(section,'pre',JSON.stringify(value,null,2));
+  }
+  for(const [key,value] of Object.entries(spec.components.responses)){
+    add(document.querySelector('#errors'),'dt',key.slice(-3)+' · '+value.description);
+  }
+}catch{
+  document.querySelector('#failure').textContent='Falha ao ler o contrato. Confira /api/openapi.yaml.';
+}
+</script></body></html>

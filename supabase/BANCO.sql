@@ -1,5 +1,5 @@
 -- ================================================================
--- NOTAFLOW | BANCO FINAL (2.6) - INSTALACAO LIMPA
+-- NOTAFLOW | BANCO FINAL (2.7) - INSTALACAO LIMPA
 -- ================================================================
 -- UNICO arquivo para criar o banco de um projeto Supabase NOVO.
 -- Consolida: CRIAR_BANCO_NOVO + CORRIGIR_ERRO_OLD_NUMBER +
@@ -122,23 +122,6 @@ drop trigger if exists nf_material_stamp on public.nf_materials;
 create trigger nf_material_stamp before update on public.nf_materials for each row execute function public.nf_stamp();
 drop trigger if exists nf_invoice_stamp on public.nf_invoices;
 create trigger nf_invoice_stamp before update on public.nf_invoices for each row execute function public.nf_stamp();
-
--- Regras: um material só pertence a uma NF. Máximo 4 por NF, com lock para concorrência.
-create or replace function public.nf_before_invoice_link() returns trigger language plpgsql set search_path = '' as $$
-declare v_status text;v_count integer;
-begin
-  perform 1 from public.nf_invoices where id=new.invoice_id for update;
-  if not found then raise exception 'Nota fiscal não encontrada';end if;
-  select status into v_status from public.nf_materials where id=new.material_id for update;
-  if not found then raise exception 'Material não encontrado';end if;
-  if v_status<>'solicitado' then raise exception 'Solicite o material no SAP (status Pedido) antes de vincular a NF';end if;
-  select count(*) into v_count from public.nf_invoice_materials where invoice_id=new.invoice_id;
-  if v_count >= 4 then raise exception 'Uma nota fiscal pode conter no máximo 4 materiais';end if;
-  new.prior_status:=v_status;
-  return new;
-end;$$;
-drop trigger if exists nf_link_validate on public.nf_invoice_materials;
-create trigger nf_link_validate before insert on public.nf_invoice_materials for each row execute function public.nf_before_invoice_link();
 
 create or replace function public.nf_after_invoice_link() returns trigger language plpgsql set search_path = '' as $$
 begin
@@ -331,69 +314,95 @@ grant select on public.nf_profiles, public.nf_sites, public.nf_blocks,
 grant insert,update,delete on public.nf_sites, public.nf_blocks, public.nf_materials,
   public.nf_invoices, public.nf_invoice_materials to authenticated;
 
--- RPC executes as caller (invoker), RLS still active. All-or-nothing invoice update.
+-- Vínculo único por material. Mantém o bloqueio da NF e valida cada lançamento.
+create or replace function public.nf_before_invoice_link()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+declare v_status text;
+begin
+  perform 1 from public.nf_invoices where id=new.invoice_id for update;
+  if not found then raise exception 'Nota fiscal não encontrada'; end if;
+  select status into v_status from public.nf_materials where id=new.material_id for update;
+  if not found then raise exception 'Material não encontrado'; end if;
+  if v_status <> 'solicitado' then raise exception 'Solicite o material no SAP (status Pedido) antes de vincular a NF'; end if;
+  new.prior_status := v_status;
+  return new;
+end; $$;
+drop trigger if exists nf_link_validate on public.nf_invoice_materials;
+create trigger nf_link_validate before insert on public.nf_invoice_materials
+  for each row execute function public.nf_before_invoice_link();
+
+-- RPC anterior preservada para clientes já publicados. Nada é consolidado pelo número.
 create or replace function public.nf_save_invoice(
  p_id uuid, p_number text, p_access_key text, p_issued_on date, p_notes text, p_material_ids uuid[]
 ) returns uuid language plpgsql security invoker set search_path = '' as $$
-declare v_id uuid;v_count int;v_distinct int;
+declare
+  v_id uuid;
+  v_key text := regexp_replace(coalesce(p_access_key,''), '[[:space:]./-]+', '', 'g');
+  v_count integer := coalesce(cardinality(p_material_ids),0);
 begin
- if not public.nf_is_admin() then raise exception 'Sem permissão';end if;
- v_count:=coalesce(array_length(p_material_ids,1),0);
- if v_count<1 or v_count>4 then raise exception 'Selecione de 1 a 4 materiais';end if;
- select count(distinct x) into v_distinct from unnest(p_material_ids) x;
- if v_distinct<>v_count then raise exception 'Materiais duplicados na nota';end if;
- if length(trim(coalesce(p_number,'')))=0 then raise exception 'Número obrigatório';end if;
- if coalesce(p_access_key,'')<>'' and p_access_key !~ '^[0-9]{44}$' then raise exception 'Chave deve ter 44 dígitos';end if;
- if p_id is null then
-   insert into public.nf_invoices(number,access_key,issued_on,notes,created_by)
-   values(trim(p_number),coalesce(p_access_key,''),coalesce(p_issued_on,current_date),coalesce(p_notes,''),auth.uid()) returning id into v_id;
- else
-   update public.nf_invoices set number=trim(p_number), access_key=coalesce(p_access_key,''), issued_on=coalesce(p_issued_on,current_date), notes=coalesce(p_notes,'') where id=p_id returning id into v_id;
-   if v_id is null then raise exception 'Nota fiscal não encontrada ou sem permissão';end if;
-   delete from public.nf_invoice_materials where invoice_id=v_id and material_id <> all(p_material_ids);
- end if;
- insert into public.nf_invoice_materials(invoice_id,material_id)
-   select v_id, x from unnest(p_material_ids) x
-   where not exists (select 1 from public.nf_invoice_materials im where im.invoice_id=v_id and im.material_id=x)
-   on conflict(invoice_id,material_id) do nothing;
- return v_id;
-end;$$;
-revoke all on function public.nf_save_invoice(uuid,text,text,date,text,uuid[]) from public;
+  if not public.nf_is_admin() then raise exception 'Sem permissão'; end if;
+  if v_count=0 then raise exception 'Selecione ao menos um material'; end if;
+  if (select count(distinct x) from unnest(p_material_ids) x) <> v_count then
+    raise exception 'Materiais duplicados ou inválidos na nota';
+  end if;
+  if length(trim(coalesce(p_number,'')))=0 then raise exception 'Número obrigatório'; end if;
+  if coalesce(p_access_key,'')<>'' and v_key !~ '^[0-9]{44}$' then raise exception 'Chave deve ter 44 dígitos'; end if;
+
+  if p_id is null then
+    insert into public.nf_invoices(number,access_key,issued_on,notes,created_by)
+    values(trim(p_number),v_key,coalesce(p_issued_on,current_date),coalesce(p_notes,''),auth.uid()) returning id into v_id;
+  else
+    update public.nf_invoices set number=trim(p_number),access_key=v_key,
+      issued_on=coalesce(p_issued_on,current_date),notes=coalesce(p_notes,'') where id=p_id returning id into v_id;
+    if not found then raise exception 'Nota fiscal não encontrada ou sem permissão'; end if;
+    delete from public.nf_invoice_materials where invoice_id=v_id and material_id <> all(p_material_ids);
+  end if;
+  insert into public.nf_invoice_materials(invoice_id,material_id)
+    select v_id, x from unnest(p_material_ids) x
+    where not exists (select 1 from public.nf_invoice_materials im where im.invoice_id=v_id and im.material_id=x)
+    order by x;
+  if (select count(*) from public.nf_invoice_materials where invoice_id=v_id) <> v_count then
+    raise exception 'Vínculos incompletos. Atualize e tente novamente.';
+  end if;
+  return v_id;
+end; $$;
+revoke all on function public.nf_save_invoice(uuid,text,text,date,text,uuid[]) from public, anon;
 grant execute on function public.nf_save_invoice(uuid,text,text,date,text,uuid[]) to authenticated;
 
--- (2) BLOCOS AUTOMATICOS, LIMITE DE 4, MOVIMENTACAO
+-- O novo editor envia o instante da leitura de cada material e da nota.
+-- Uma movimentação, nova NF ou edição concorrente invalida o formulário inteiro.
+create or replace function public.nf_save_invoice_checked(
+ p_id uuid, p_number text, p_access_key text, p_issued_on date, p_notes text,
+ p_material_ids uuid[], p_versions jsonb, p_invoice_version timestamptz
+) returns uuid language plpgsql security invoker set search_path = '' as $$
+declare v_matched integer;
+begin
+  if not public.nf_is_admin() then raise exception 'Sem permissão'; end if;
+  if p_id is not null then
+    perform 1 from public.nf_invoices where id=p_id and updated_at=p_invoice_version for update;
+    if not found or exists(
+      select 1 from public.nf_invoice_materials im where im.invoice_id=p_id
+      and not coalesce(p_versions ? im.material_id::text,false)
+    ) then raise exception 'A nota foi alterada. Atualize os dados e revise os vínculos.'; end if;
+  end if;
+  perform m.id from public.nf_materials m
+    where m.id=any(p_material_ids) and m.updated_at=(p_versions->>m.id::text)::timestamptz
+    order by m.id for update;
+  get diagnostics v_matched = row_count;
+  if v_matched is distinct from cardinality(p_material_ids) then
+    raise exception 'A seleção de materiais mudou. Atualize os dados e revise a nota.';
+  end if;
+  return public.nf_save_invoice(p_id,p_number,p_access_key,p_issued_on,p_notes,p_material_ids);
+end; $$;
+revoke all on function public.nf_save_invoice_checked(uuid,text,text,date,text,uuid[],jsonb,timestamptz) from public, anon;
+grant execute on function public.nf_save_invoice_checked(uuid,text,text,date,text,uuid[],jsonb,timestamptz) to authenticated;
+
 ALTER TABLE public.nf_blocks
   ADD COLUMN IF NOT EXISTS auto_created boolean NOT NULL DEFAULT false;
 ALTER TABLE public.nf_blocks
   ADD COLUMN IF NOT EXISTS process text;
 ALTER TABLE public.nf_blocks
   ADD COLUMN IF NOT EXISTS site_id uuid;
-
--- Restringe a capacidade a 4 itens mesmo em edições manuais ou pela API.
-CREATE OR REPLACE FUNCTION public.nf_guard_block_capacity()
-RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
-DECLARE v_total integer;
-BEGIN
-  IF new.block_id IS NULL THEN RETURN new; END IF;
-  IF tg_op = 'UPDATE' THEN
-    IF old.block_id IS NOT DISTINCT FROM new.block_id THEN
-      RETURN new;
-    END IF;
-  END IF;
-  -- Bloqueio de linha evita que duas sessões insiram o 4º e 5º item ao mesmo tempo.
-  PERFORM 1 FROM public.nf_blocks WHERE id = new.block_id FOR UPDATE;
-  SELECT count(*) INTO v_total
-    FROM public.nf_materials WHERE block_id = new.block_id AND id <> new.id;
-  IF v_total >= 4 THEN
-    RAISE EXCEPTION 'Este bloco já possui 4 materiais. Escolha outro bloco.';
-  END IF;
-  RETURN new;
-END;
-$$;
-DROP TRIGGER IF EXISTS nf_guard_block_capacity_trigger ON public.nf_materials;
-CREATE TRIGGER nf_guard_block_capacity_trigger
-BEFORE INSERT OR UPDATE OF block_id ON public.nf_materials
-FOR EACH ROW EXECUTE FUNCTION public.nf_guard_block_capacity();
 
 ALTER TABLE public.nf_materials
   ADD COLUMN IF NOT EXISTS auto_group_on_insert boolean NOT NULL DEFAULT true;
@@ -477,7 +486,7 @@ BEGIN
     FROM public.nf_blocks b
     WHERE b.auto_created=true AND b.site_id IS NOT DISTINCT FROM v_item.site_id
       AND b.process=v_item.process
-      AND (SELECT count(*) FROM public.nf_materials x WHERE x.block_id=b.id)<4
+      AND (SELECT count(*) FROM public.nf_materials x WHERE x.block_id=b.id) BETWEEN 1 AND 3
       AND NOT EXISTS (
         SELECT 1 FROM public.nf_materials x WHERE x.block_id=b.id AND (
           x.process IS DISTINCT FROM v_item.process OR x.site_id IS DISTINCT FROM v_item.site_id
@@ -549,7 +558,7 @@ BEGIN
   PERFORM pg_catalog.pg_advisory_xact_lock(936100, 4204);
   PERFORM 1 FROM public.nf_blocks WHERE id=p_block_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Bloco não encontrado. Atualize os dados.'; END IF;
-  UPDATE public.nf_materials SET block_id=NULL WHERE block_id=p_block_id;
+  UPDATE public.nf_materials SET block_id=NULL, position=0 WHERE block_id=p_block_id;
   DELETE FROM public.nf_blocks WHERE id=p_block_id;
 END;
 $$;
@@ -574,60 +583,99 @@ $$;
 REVOKE ALL ON FUNCTION public.nf_reorder_blocks(uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.nf_reorder_blocks(uuid[]) TO authenticated;
 
+-- Restrição de destino substitui o antigo teto dos blocos manuais.
+drop trigger if exists nf_guard_block_capacity_trigger on public.nf_materials;
+create or replace function public.nf_guard_block_assignment()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+begin
+  if new.block_id is null then return new; end if;
+  if tg_op='UPDATE' then
+    if new.block_id is not distinct from old.block_id then return new; end if;
+    if old.status not in ('rascunho','solicitado') then
+      raise exception 'Somente materiais pendentes podem ser movidos';
+    end if;
+  end if;
+  if new.status not in ('rascunho','solicitado') or
+     exists(select 1 from public.nf_invoice_materials where material_id=new.id) then
+    raise exception 'Somente materiais pendentes sem nota podem ser agrupados';
+  end if;
+  perform 1 from public.nf_blocks where id=new.block_id for update;
+  if not found then raise exception 'Bloco de destino não encontrado'; end if;
+  if exists(select 1 from public.nf_materials where block_id=new.block_id)
+     and not exists(
+       select 1 from public.nf_materials m where m.block_id=new.block_id
+       and m.status in ('rascunho','solicitado') and not exists(
+         select 1 from public.nf_invoice_materials im where im.material_id=m.id
+       )
+     ) then raise exception 'O bloco de destino já não tem pendências'; end if;
+  return new;
+end; $$;
+drop trigger if exists nf_guard_block_assignment_trigger on public.nf_materials;
+create trigger nf_guard_block_assignment_trigger before insert or update of block_id on public.nf_materials
+  for each row execute function public.nf_guard_block_assignment();
 
--- Mover manualmente com validação no SERVIDOR. O RPC estava faltando no SQL original.
--- Continua permitindo misturar processos manualmente, mas nunca ultrapassa 4.
-CREATE OR REPLACE FUNCTION public.nf_move_materials(p_material_ids uuid[], p_block_id uuid)
-RETURNS integer LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
-DECLARE
-  v_id uuid;
-  v_exists integer;
-  v_extra integer;
-  v_current integer;
-  v_position integer;
-  v_moved integer := 0;
-BEGIN
-  IF NOT public.nf_is_admin() THEN
-    RAISE EXCEPTION 'Somente administradores podem mover materiais';
-  END IF;
-  IF p_material_ids IS NULL OR cardinality(p_material_ids) = 0 THEN RETURN 0; END IF;
-  PERFORM pg_catalog.pg_advisory_xact_lock(936100, 4204);
+-- Movimentação em lote por UUID, inclusive entre processos e para Sem bloco.
+create or replace function public.nf_move_materials(p_material_ids uuid[], p_block_id uuid)
+returns integer language plpgsql security invoker set search_path = '' as $$
+declare v_count integer; v_start integer := 0;
+begin
+  if not public.nf_is_admin() then raise exception 'Somente administradores podem mover materiais'; end if;
+  if coalesce(cardinality(p_material_ids),0)=0 then return 0; end if;
+  perform pg_catalog.pg_advisory_xact_lock(936100, 4204);
+  if p_block_id is not null then
+    perform 1 from public.nf_blocks where id=p_block_id for update;
+    if not found then raise exception 'Bloco de destino não encontrado'; end if;
+    select coalesce(max(position),-1)+1 into v_start from public.nf_materials where block_id=p_block_id;
+  end if;
+  perform m.id from public.nf_materials m where m.id=any(p_material_ids)
+    and m.status in ('rascunho','solicitado')
+    and not exists(select 1 from public.nf_invoice_materials im where im.material_id=m.id)
+    order by m.id for update;
+  get diagnostics v_count = row_count;
+  if v_count <> cardinality(p_material_ids) then
+    raise exception 'A seleção mudou. Mova somente materiais pendentes, sem nota e sem repetições.';
+  end if;
+  with moving as (
+    select id, row_number() over(order by id)::integer-1 as slot
+    from public.nf_materials where id=any(p_material_ids) and block_id is distinct from p_block_id
+  )
+  update public.nf_materials m set block_id=p_block_id,
+    position=case when p_block_id is null then 0 else v_start+moving.slot end
+    from moving where moving.id=m.id;
+  get diagnostics v_count = row_count;
+  return v_count;
+end; $$;
+revoke all on function public.nf_move_materials(uuid[],uuid) from public, anon;
+grant execute on function public.nf_move_materials(uuid[],uuid) to authenticated;
 
-  SELECT count(DISTINCT id) INTO v_exists
-  FROM public.nf_materials WHERE id = ANY(p_material_ids);
-  IF v_exists <> (SELECT count(DISTINCT x) FROM unnest(p_material_ids) x WHERE x IS NOT NULL) THEN
-    RAISE EXCEPTION 'Um dos materiais não existe ou não está acessível';
-  END IF;
-
-  IF p_block_id IS NOT NULL THEN
-    PERFORM 1 FROM public.nf_blocks WHERE id = p_block_id FOR UPDATE;
-    IF NOT FOUND THEN RAISE EXCEPTION 'Bloco de destino não encontrado'; END IF;
-    SELECT count(*) INTO v_current FROM public.nf_materials WHERE block_id=p_block_id;
-    SELECT count(*) INTO v_extra FROM public.nf_materials
-      WHERE id = ANY(p_material_ids) AND block_id IS DISTINCT FROM p_block_id;
-    IF v_current + v_extra > 4 THEN
-      RAISE EXCEPTION 'O bloco admite até 4 materiais; libere espaço ou escolha outro bloco';
-    END IF;
-  END IF;
-
-  FOR v_id IN SELECT DISTINCT m.id FROM public.nf_materials m
-              WHERE m.id = ANY(p_material_ids) AND m.block_id IS DISTINCT FROM p_block_id
-              ORDER BY m.id
-  LOOP
-    IF p_block_id IS NULL THEN
-      v_position := 0;
-    ELSE
-      SELECT coalesce(max(position),-1)+1 INTO v_position
-        FROM public.nf_materials WHERE block_id=p_block_id;
-    END IF;
-    UPDATE public.nf_materials SET block_id=p_block_id, position=v_position WHERE id=v_id;
-    v_moved := v_moved + 1;
-  END LOOP;
-  RETURN v_moved;
-END;
-$$;
-REVOKE ALL ON FUNCTION public.nf_move_materials(uuid[],uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.nf_move_materials(uuid[],uuid) TO authenticated;
+-- O frontend envia versões e IDs no corpo, inclusive em lotes grandes.
+-- Uma lista obsoleta não pode mover ou alterar um material que saiu do bloco.
+create or replace function public.nf_apply_selection(
+  p_material_ids uuid[], p_versions jsonb, p_action text, p_status text, p_block_id uuid
+) returns integer language plpgsql security invoker set search_path = '' as $$
+declare v_count integer;
+begin
+  if not public.nf_is_admin() then raise exception 'Sem permissão'; end if;
+  if coalesce(cardinality(p_material_ids),0)=0 then raise exception 'Selecione materiais'; end if;
+  if p_action='move' then perform pg_catalog.pg_advisory_xact_lock(936100,4204); end if;
+  perform m.id from public.nf_materials m where m.id=any(p_material_ids)
+    and m.updated_at=(p_versions->>m.id::text)::timestamptz order by m.id for update;
+  get diagnostics v_count = row_count;
+  if v_count <> cardinality(p_material_ids) then
+    raise exception 'Os materiais selecionados mudaram. Atualize os dados e revise a seleção.';
+  end if;
+  if p_action='move' then
+    return public.nf_move_materials(p_material_ids,p_block_id);
+  elsif p_action='status' then
+    update public.nf_materials set status=p_status where id=any(p_material_ids);
+    get diagnostics v_count = row_count;
+    if v_count <> cardinality(p_material_ids) then raise exception 'Atualização incompleta'; end if;
+    return v_count;
+  end if;
+  raise exception 'Ação inválida';
+end; $$;
+revoke all on function public.nf_apply_selection(uuid[],jsonb,text,text,uuid) from public, anon;
+grant execute on function public.nf_apply_selection(uuid[],jsonb,text,text,uuid) to authenticated;
 
 -- (3) MEDIDOR REAL DE ARMAZENAMENTO SOMENTE PARA ADMIN
 create or replace function public.nf_database_usage_bytes()

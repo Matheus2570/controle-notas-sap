@@ -1,0 +1,665 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "NotaFlow | Consulta de peças",
+    "version": "1.0.0",
+    "description": "Somente leitura via backend autenticado. O servidor consulta a base primária a cada GET. Dados e exemplos fictícios. Não insira tokens no navegador."
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "Mesma origem da documentação publicada"
+    },
+    {
+      "url": "http://127.0.0.1:3000/api/v1",
+      "description": "Desenvolvimento local"
+    }
+  ],
+  "security": [
+    {
+      "Integracao": []
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "verificarSaude",
+        "summary": "Verificar conexão e escopo",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "success",
+                    "status"
+                  ],
+                  "properties": {
+                    "success": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "const": "ok",
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erro400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "405": {
+            "$ref": "#/components/responses/Erro405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Erro429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Erro500"
+          }
+        }
+      }
+    },
+    "/pecas": {
+      "get": {
+        "operationId": "listarPecas",
+        "summary": "Pesquisar lançamentos com filtros cumulativos",
+        "parameters": [
+          {
+            "name": "codigo_sap",
+            "in": "query",
+            "description": "Código SAP exato, inclusive zeros iniciais.",
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "codigo_forms",
+            "in": "query",
+            "description": "Código Forms exato.",
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "description": "UUID do material.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "descricao",
+            "in": "query",
+            "description": "Trecho literal, sem diferenciar maiúsculas.",
+            "schema": {
+              "type": "string",
+              "maxLength": 150,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "numero_nf",
+            "in": "query",
+            "description": "Número exato. Pode corresponder a mais de uma nota.",
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "unidade",
+            "in": "query",
+            "description": "Nome exato da unidade.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "unidade_id",
+            "in": "query",
+            "description": "UUID da unidade autorizada.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "processo",
+            "in": "query",
+            "description": "Processo cadastrado.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "3d",
+                "cnc",
+                "outro",
+                "indefinido"
+              ],
+              "minLength": 1
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Etapa operacional.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "a_pedir",
+                "pedido",
+                "nota_recebida",
+                "concluido",
+                "cancelado"
+              ],
+              "minLength": 1
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Página em ordem crescente de UUID.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Lançamentos por página.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "success",
+                    "data",
+                    "pagination"
+                  ],
+                  "properties": {
+                    "success": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Peca"
+                      }
+                    },
+                    "pagination": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "page",
+                        "limit",
+                        "total"
+                      ],
+                      "properties": {
+                        "page": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erro400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "405": {
+            "$ref": "#/components/responses/Erro405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Erro429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Erro500"
+          }
+        }
+      }
+    },
+    "/pecas/{id}": {
+      "get": {
+        "operationId": "obterPeca",
+        "summary": "Consultar lançamento por UUID",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Peca"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erro400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Erro404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Erro405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Erro429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Erro500"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "Integracao": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Token opaco exclusivo do proxy. Nunca usar no HTML."
+      }
+    },
+    "responses": {
+      "Erro400": {
+        "description": "Parâmetros inválidos",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      },
+      "Erro401": {
+        "description": "Token ausente ou inválido",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      },
+      "Erro403": {
+        "description": "Origem ou escopo sem autorização",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      },
+      "Erro404": {
+        "description": "Material inexistente ou fora do escopo",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      },
+      "Erro405": {
+        "description": "Método não permitido",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      },
+      "Erro429": {
+        "description": "Limite de consultas atingido",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      },
+      "Erro500": {
+        "description": "Consulta indisponível",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erro"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Peca": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "codigo_sap",
+          "codigo_forms",
+          "descricao",
+          "processo",
+          "quantidade",
+          "status",
+          "unidade",
+          "pedido",
+          "nota_fiscal",
+          "valor_unitario",
+          "valor_total",
+          "envio",
+          "bloco_atual",
+          "atualizado_em"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "codigo_sap": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "codigo_forms": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "descricao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "processo": {
+            "type": "string",
+            "enum": [
+              "3d",
+              "cnc",
+              "outro",
+              "indefinido"
+            ]
+          },
+          "quantidade": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "a_pedir",
+              "pedido",
+              "nota_recebida",
+              "concluido",
+              "cancelado"
+            ]
+          },
+          "unidade": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "nome"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "nome": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "pedido": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "numero",
+              "data_solicitacao"
+            ],
+            "properties": {
+              "numero": {
+                "type": "null"
+              },
+              "data_solicitacao": {
+                "type": "string",
+                "format": "date",
+                "description": "Data do pedido cadastrada. Não é o instante de transição no SAP."
+              }
+            }
+          },
+          "nota_fiscal": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "numero",
+              "chave_acesso",
+              "data_emissao"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "numero": {
+                "type": "string"
+              },
+              "chave_acesso": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9]{44}$",
+                "description": "Somente com permissão fiscal."
+              },
+              "data_emissao": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          },
+          "valor_unitario": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "BRL, conforme permissão."
+          },
+          "valor_total": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "BRL por lançamento, conforme permissão."
+          },
+          "envio": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "confirmado",
+              "destino",
+              "data_envio"
+            ],
+            "properties": {
+              "confirmado": {
+                "type": "null"
+              },
+              "destino": {
+                "type": "null"
+              },
+              "data_envio": {
+                "type": "null"
+              }
+            }
+          },
+          "bloco_atual": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          "atualizado_em": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Erro": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "success",
+          "error"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "const": false
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "INVALID_QUERY",
+                  "UNAUTHORIZED",
+                  "FORBIDDEN",
+                  "MATERIAL_NOT_FOUND",
+                  "METHOD_NOT_ALLOWED",
+                  "RATE_LIMITED",
+                  "INTERNAL_ERROR"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
