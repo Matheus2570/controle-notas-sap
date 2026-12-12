@@ -17,6 +17,18 @@ Aplicativo React + Vite + Supabase para controle de materiais SAP, Forms, blocos
 - Consulta SAP / Forms, histórico e cadastro de sites.
 - Login Supabase Auth, permissões `admin` / `viewer`, RLS; demo local automática sem Supabase.
 
+## Personalizar o NotaFlow
+
+Abra **Configurações** no menu ou use **Personalizar painel** na barra superior. O botão **Sites e acesso** leva ao cadastro de localidades e às informações do ambiente.
+
+- **Aparência** reúne temas claro, escuro e do sistema, tamanho da fonte, cor principal e cores das situações. A barra superior também permite alternar entre claro e escuro.
+- **Rotina e notas** define a paginação de Lançamentos e Consulta SAP / Forms, a quantidade de lançamentos na visão geral e quando recolher a lista de materiais de uma NF. Também permite escolher o site, o processo, a quantidade, a situação inicial e o agrupamento de novos materiais. A importação do Excel preserva quantidades e processos da planilha.
+- **Painel e textos** permite editar NotaFlow, Torre de Manutenção, Wireframe, o título e a descrição da visão geral. Você pode ocultar indicadores, atalhos e informações das tabelas sem mudar os arquivos exportados.
+
+O **limite de itens por nota** conta lançamentos distintos. O padrão é zero, sem limite. Ao carregar um bloco maior que o limite, revise a seleção antes de salvar. As notas anteriores continuam editáveis com os vínculos originais. Esse ajuste é local e independe do agrupamento automático de materiais em blocos.
+
+As preferências são salvas automaticamente no navegador e compartilhadas por quem usa o mesmo perfil de navegador nesse endereço. Use **Exportar preferências** e **Importar preferências** para transferir um arquivo JSON entre dispositivos. Ele inclui o identificador do site padrão quando selecionado. Se o site não estiver disponível no destino, a importação avisa antes de usar o primeiro disponível. **Restaurar padrões** preserva todos os registros. Os ajustes não alteram permissões, regras no banco ou a API.
+
 ## Primeiro teste (sem banco)
 
 1. Com Node.js 22, execute `npm ci`. Se já existir configuração local, siga o [modo de teste isolado](docs/IMPLANTACAO.md#testes-e-publicação) antes de iniciar o Vite.
