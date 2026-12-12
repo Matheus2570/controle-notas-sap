@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {LayoutDashboard,Table2,Layers3,ReceiptText,Search,History,Settings,Plus,Download,Upload,Filter,ArrowUpDown,RefreshCw,LogOut,Menu,X,Check,CheckCircle2,AlertCircle,Trash2,Pencil,Save,MoveRight,ChevronLeft,ChevronRight,Copy,FileSpreadsheet,Package2,ShieldCheck,CalendarDays,MapPin,Boxes,Wallet,Eye,Lock,Info,ArrowRight,Database} from 'lucide-react';
 import {STATUSES,STATUS_NAMES,PROCESSES,PROCESS_NAMES,today,money,dateLabel,itemTotal,matches,sortMaterials,toCsv,parseExcel,materialTotal,isPending,canGroupMaterial,normalizeAccessKey,validateInvoiceSelection} from './domain.js';
+import {reconcileCloudBlocks} from './blocks.js';
 import {cloud,supabase,loadAll,getRole,saveRow,deleteRow,setMaterialStatus,moveMaterials,saveManyMaterials,saveInvoice,deleteInvoice,mergeView,autoGroupMaterials,getDatabaseUsageBytes,closeBlock,reorderBlocks} from './store.js';
 
 import {downloadWorkbook} from './excel.js';
@@ -72,23 +73,20 @@ function BlockPanel({block,members,rows,selected,setSelected,canWrite,busy,onEdi
     <div className="block-summary">
      <strong>{open.length} {open.length===1?'pendente':'pendentes'} · {money(materialTotal(open))}</strong>
      {filtered&&<span>{rows.length} {rows.length===1?'visível':'visíveis'} · {money(materialTotal(rows))}</span>}
-     {open.length!==members.length&&<span>Total vinculado · {members.length} materiais · {money(materialTotal(members))}</span>}
     </div>
     {block.id&&<div className="block-stage-stats">
       <span className="stage-draft">{open.filter(m=>m.status==='rascunho').length} A pedir</span>
       <span className="stage-requested">{open.filter(m=>m.status==='solicitado').length} Pedido</span>
-      {members.length>open.length&&<span className="stage-invoiced">{members.length-open.length} sem pendência</span>}
     </div>}
    </div>
    {canWrite&&block.id&&<div className="block-card-controls">
     <div className="inline-buttons"><button disabled={busy||!canMoveUp} title="Mover bloco para cima" className="icon-button block-order-up" onClick={()=>onShift(block,-1)}><ChevronLeft size={17}/></button><button disabled={busy||!canMoveDown} title="Mover bloco para baixo" className="icon-button block-order-down" onClick={()=>onShift(block,1)}><ChevronRight size={17}/></button></div>
-    <div className="inline-buttons"><button disabled={busy} title="Renomear bloco" className="icon-button" onClick={()=>onRename(block)}><Pencil size={17}/></button><button disabled={busy} title="Excluir bloco (preservar materiais e notas)" className="icon-button" onClick={()=>onClose(block,false)}><Trash2 size={17}/></button></div>
+    <div className="inline-buttons"><button disabled={busy} title="Renomear bloco" className="icon-button" onClick={()=>onRename(block)}><Pencil size={17}/></button><button disabled={busy} title="Excluir bloco (preservar materiais e notas)" className="icon-button" onClick={()=>onClose(block)}><Trash2 size={17}/></button></div>
    </div>}
   </div>
   {canWrite&&block.id&&<div className="block-primary-actions">
    {pending.length>0&&<Button small variant="secondary" icon={Check} disabled={busy} onClick={()=>{if(window.confirm(`Confirmar solicitação no SAP de ${pending.length} material(is) do ${title}?`))onStatus(pending.map(m=>m.id),'solicitado')}}>Solicitar no SAP ({pending.length})</Button>}
    {forInvoice.length>0&&<Button small icon={ReceiptText} disabled={busy} onClick={()=>onInvoice(block.id,forInvoice.map(m=>m.id))}>Registrar NF {chosen.length?'dos selecionados':filtered?'dos visíveis':'deste bloco'} ({forInvoice.length})</Button>}
-   <Button small variant="secondary" icon={CheckCircle2} disabled={busy} onClick={()=>onClose(block,true)}>Encerrar bloco</Button>
   </div>}
   {canWrite&&rows.length>0&&<div className="block-operations">
    <label><input type="checkbox" aria-label={`Selecionar visíveis de ${title}`} checked={rows.every(m=>selected.includes(m.id))} onChange={e=>setSelected(prev=>e.target.checked?[...new Set([...prev,...rows.map(m=>m.id)])]:prev.filter(k=>!rows.some(m=>m.id===k)))}/> Selecionar visíveis</label>
@@ -222,7 +220,7 @@ function StoragePanel({usage,onRefresh}){
 export default function App(){
  const [page,setPage]=useState('dashboard');const [sidebar,setSidebar]=useState(false);const [db,setDb]=useState({sites:[],blocks:[],materials:[],invoices:[],invoice_materials:[],activity:[]});
  const [session,setSession]=useState(null);const [authReady,setAuthReady]=useState(!cloud);const [role,setRole]=useState('viewer');const [loginError,setLoginError]=useState('');const [busy,setBusy]=useState(false);const [loading,setLoading]=useState(true);
- const [toast,setToast]=useState(null);const [modal,setModal]=useState(null);const [filter,setFilter]=useState({...EMPTY_FILTERS});const [sort,setSort]=useState('recent');const [pageno,setPageno]=useState(1);const [selected,setSelected]=useState([]);const [blockSelected,setBlockSelected]=useState([]);const [targetBlock,setTargetBlock]=useState('');const [blockStatus,setBlockStatus]=useState('solicitado');const [inactiveId,setInactiveId]=useState('');const [invoiceSearch,setInvoiceSearch]=useState('');const [formsBatch,setFormsBatch]=useState('');const [blockFilters,setBlockFilters]=useState({...EMPTY_FILTERS});const [blockSort,setBlockSort]=useState('sap');const [invoiceFilters,setInvoiceFilters]=useState({...EMPTY_FILTERS});const [invoiceSort,setInvoiceSort]=useState('recent');const [activitySearch,setActivitySearch]=useState('');const [activityKind,setActivityKind]=useState('');const [activitySort,setActivitySort]=useState('recent');const [siteSearch,setSiteSearch]=useState('');const [dashboardSearch,setDashboardSearch]=useState('');const [dashboardSort,setDashboardSort]=useState('recent');
+ const [toast,setToast]=useState(null);const [modal,setModal]=useState(null);const [filter,setFilter]=useState({...EMPTY_FILTERS});const [sort,setSort]=useState('recent');const [pageno,setPageno]=useState(1);const [selected,setSelected]=useState([]);const [blockSelected,setBlockSelected]=useState([]);const [targetBlock,setTargetBlock]=useState('');const [blockStatus,setBlockStatus]=useState('solicitado');const [invoiceSearch,setInvoiceSearch]=useState('');const [formsBatch,setFormsBatch]=useState('');const [blockFilters,setBlockFilters]=useState({...EMPTY_FILTERS});const [blockSort,setBlockSort]=useState('sap');const [invoiceFilters,setInvoiceFilters]=useState({...EMPTY_FILTERS});const [invoiceSort,setInvoiceSort]=useState('recent');const [activitySearch,setActivitySearch]=useState('');const [activityKind,setActivityKind]=useState('');const [activitySort,setActivitySort]=useState('recent');const [siteSearch,setSiteSearch]=useState('');const [dashboardSearch,setDashboardSearch]=useState('');const [dashboardSort,setDashboardSort]=useState('recent');
  const [dbUsage,setDbUsage]=useState({bytes:null,loading:false,error:'',checkedAt:null});
  const [activityShown,setActivityShown]=useState(20);
  const canWrite=!cloud||role==='admin';
@@ -252,23 +250,30 @@ export default function App(){
 
  const orderedBlocks=shown.entries.map(e=>e.block);
  const active=shown.entries.filter(e=>e.pending.length);
- const inactive=shown.entries.filter(e=>!e.pending.length);
- const destinations=shown.entries.filter(e=>e.pending.length||!e.members.length);
- const blockOptions=destinations.map(({block})=>({...block,label:block.visual?block.label:`Vazio · ${block.name}`}));
+ const blockOptions=active.map(e=>e.block);
  const unassigned=shown.materials.filter(canGroupMaterial);
  const filtered=useMemo(()=>sortMaterials(shown.materials.filter(x=>matches(x,filter,shown.sites)),sort),[shown.materials,shown.sites,filter,sort]);
  const pageSize=25;const pages=Math.max(1,Math.ceil(filtered.length/pageSize));const current=Math.min(pageno,pages);const rows=filtered.slice((current-1)*pageSize,current*pageSize);
  useEffect(()=>setPageno(1),[filter,sort]);
  const notify=(message,error=false)=>{setToast({message,error,at:Date.now()});};
  const loadSequence=useRef(0);
- const refresh=async()=>{
+ const refresh=async(admin=canWrite)=>{
    const request=++loadSequence.current;
    setLoading(true);
    try{
-     const snapshot=await loadAll();
+     let snapshot=await loadAll();
      if(request!==loadSequence.current)return false;
-     setDb(snapshot);setBlockSelected([]);setSelected([]);setTargetBlock('');setInactiveId('');
-     return true;
+     let cleanupFailed=false;
+     if(cloud&&admin===true){
+       let reload;
+       try{reload=await reconcileCloudBlocks(snapshot,supabase);}
+       catch{cleanupFailed=true;reload=true;}
+       if(reload)snapshot=await loadAll();
+     }
+     if(request!==loadSequence.current)return false;
+     setDb(snapshot);setBlockSelected([]);setSelected([]);setTargetBlock('');
+     if(cleanupFailed)notify('Dados carregados. A limpeza dos blocos ficou incompleta e será retomada na próxima atualização.',true);
+     return !cleanupFailed;
    }catch(error){
      if(request===loadSequence.current)notify(`Não foi possível atualizar. Confira os dados antes de repetir a operação. ${error.message}`,true);
      return false;
@@ -289,11 +294,8 @@ export default function App(){
    }
    (async()=>{
      try{
-       if(cloud){
-         const r=await getRole(session.user.id);
-         if(current)setRole(r);
-       }
-       if(current)await refresh();
+       const access=await getRole(session?.user?.id);
+       if(current){setRole(access);await refresh(access==='admin');}
      }catch(e){if(current){notify(e.message,true);setLoading(false);}}
    })();
    return()=>{current=false;loadSequence.current++;};
@@ -330,7 +332,7 @@ export default function App(){
      notify(`${linked.length} material(is) vinculado(s) a nota fiscal. Desvincule a nota antes de excluir. Nenhum material foi excluído.`,true);
      return;
    }
-   const question=`Excluir definitivamente ${ids.length} material(is) selecionado(s) do banco de dados?\n\nOs materiais serão removidos dos blocos, mas os outros materiais e os blocos continuarão. O histórico resumido de exclusão será mantido.\n\nEsta ação não pode ser desfeita.`;
+   const question=`Excluir definitivamente ${ids.length} material(is) selecionado(s) do banco de dados?\n\nOs demais materiais serão preservados. Blocos sem pendências serão encerrados automaticamente. O histórico resumido de exclusão será mantido.\n\nEsta ação não pode ser desfeita.`;
    if(!window.confirm(question))return;
    setBusy(true);
    try{
@@ -355,10 +357,20 @@ export default function App(){
  const onStatus=()=>{if(!selected.length)return;run(()=>setMaterialStatus(selected,blockStatus,shown.materials),'Status atualizado para os materiais selecionados')};
  const filterRows=source=>sortMaterials(source.filter(m=>matches(m,blockFilters,shown.sites)),blockSort);
  const visibleBlocks=active.map((entry,order)=>({...entry,order,rows:filterRows(entry.pending)})).filter(entry=>entry.rows.length);
- const managed=inactive.find(entry=>entry.block.id===inactiveId);
- const closeBlockConfirm=(block,ending=true)=>{
-   const verb=ending?'Encerrar':'Excluir';
-   if(window.confirm(`${verb} o bloco “${block.label}”?\n\nSomente o agrupamento será removido. Os materiais, status, SAP, Forms, notas fiscais, vínculos e histórico serão preservados. Os materiais ficarão sem bloco até uma nova organização manual.`))run(()=>closeBlock(block.id),`Bloco ${ending?'encerrado':'excluído'}; materiais e notas preservados`);
+ const closeBlockConfirm=block=>{
+   if(window.confirm('Excluir o bloco “'+block.label+'”? Os materiais ficarão sem bloco. Notas, vínculos e histórico serão preservados.'))run(()=>closeBlock(block.id),'Bloco excluído');
+ };
+ const saveBlock=async name=>{
+   if(modal.record)return saveRow('blocks',{id:modal.record.id,name,auto_created:false});
+   if(!blockSelected.length)throw new Error('Selecione materiais pendentes para criar um bloco.');
+   const position=Math.max(-1,...orderedBlocks.map(b=>Number(b.position)||0))+1;
+   const block=await saveRow('blocks',{name,auto_created:false,position});
+   try{await moveMaterials(blockSelected,block.id,shown.materials);}
+   catch(error){
+     setModal(null);
+     await refresh();
+     throw error;
+   }
  };
  const shiftBlock=(block,direction)=>{
    const peers=active.map(entry=>entry.block.id);
@@ -382,16 +394,16 @@ export default function App(){
  return <div className="shell">
   <aside className={`sidebar ${sidebar?'sidebar-open':''}`}><div className="brand"><div className="brand-mark"><FileSpreadsheet size={23}/></div><div><strong>NotaFlow</strong><span>OPERATIONS HUB</span></div><button className="sidebar-close icon-button" onClick={()=>setSidebar(false)}><X size={19}/></button></div><div className="nav-label">ESPAÇO DE TRABALHO</div><nav>{menu.map(({id,name,icon:Icon})=><button key={id} className={`nav-item ${page===id?'active':''}`} onClick={()=>selectPage(id)}><Icon size={19}/><span>{name}</span>{page===id&&<span className="nav-active"/>}</button>)}</nav><div className="sidebar-bottom"><div className="status-cloud"><span className="cloud-dot"/>{cloud?'Supabase conectado':'Modo demonstração'}</div><div className="sidebar-user"><div className="avatar">{cloud?session.user.email?.[0]?.toUpperCase():'D'}</div><div><strong>{cloud?session.user.email?.split('@')[0]:'Demonstração'}</strong><small>{canWrite?'Administrador':'Visualizador'}</small></div>{cloud&&<button className="icon-button" title="Sair" onClick={()=>supabase.auth.signOut()}><LogOut size={17}/></button>}</div></div></aside>
   {sidebar&&<button className="mobile-backdrop" onClick={()=>setSidebar(false)} aria-label="Fechar navegação"/>}
-  <div className="main-column"><header className="topbar"><div className="top-left"><button className="mobile-menu icon-button" onClick={()=>setSidebar(true)} aria-label="Abrir menu"><Menu size={22}/></button><div className="breadcrumb"><span>NotaFlow</span><ChevronRight size={14}/><strong>{menu.find(x=>x.id===page)?.name}</strong></div></div><div className="top-actions"><span className="top-date"><CalendarDays size={15}/>{dateLabel(today())}</span><span className="permission-label"><ShieldCheck size={15}/>{canWrite?'Admin':'Leitura'}</span><button title="Atualizar dados" disabled={busy||!!modal} className="icon-button" onClick={refresh}><RefreshCw size={18}/></button></div></header>
+  <div className="main-column"><header className="topbar"><div className="top-left"><button className="mobile-menu icon-button" onClick={()=>setSidebar(true)} aria-label="Abrir menu"><Menu size={22}/></button><div className="breadcrumb"><span>NotaFlow</span><ChevronRight size={14}/><strong>{menu.find(x=>x.id===page)?.name}</strong></div></div><div className="top-actions"><span className="top-date"><CalendarDays size={15}/>{dateLabel(today())}</span><span className="permission-label"><ShieldCheck size={15}/>{canWrite?'Admin':'Leitura'}</span><button title="Atualizar dados" disabled={busy||!!modal} className="icon-button" onClick={()=>refresh()}><RefreshCw size={18}/></button></div></header>
   <main className="content">
    {page==='dashboard'&&<><Heading eyebrow="PAINEL DE CONTROLE" title="Visão geral" description="Acompanhe pedidos, materiais e notas fiscais em um único lugar." actions={canWrite&&<Button icon={Plus} onClick={()=>materialModal()}>Novo lançamento</Button>}/><div className="stats-grid"><Stat icon={Boxes} label="Materiais cadastrados" value={counts.materials} detail="Todos os registros"/><Stat icon={RefreshCw} label="Em andamento" value={counts.open} detail="Rascunho e pedido"/><Stat icon={ReceiptText} label="Notas registradas" value={counts.notes} detail="Documentos fiscais"/><Stat icon={Wallet} label="Valor dos materiais" value={money(counts.amount)} detail="Quantidade × valor unitário" accent/></div><div className="dashboard-grid"><section className="panel"><Subhead title="Últimos lançamentos" description="Registros mais recentes. Consulte e edite na planilha." actions={<Button variant="secondary" small icon={ArrowRight} onClick={()=>selectPage('records')}>Ver todos</Button>}/><div className="dashboard-inline-filters"><div className="search-field"><Search size={15}/><TextInput value={dashboardSearch} onChange={setDashboardSearch} placeholder="Buscar SAP, Forms, material"/></div><Select value={dashboardSort} onChange={setDashboardSort}>{SORTS.map(([k,v])=><option key={k} value={k}>{v}</option>)}</Select></div><MaterialTable rows={latest} compact onEdit={canWrite?materialModal:null}/>{!latest.length&&canWrite&&<div className="table-footer"><Button small icon={Plus} onClick={()=>materialModal()}>Criar lançamento</Button></div>}</section><section className="panel quick-panel"><Subhead title="Acesso rápido" description="Atalhos para as atividades do dia."/><div className="quick-list">{[{name:'Lançamentos',desc:'Filtrar e atualizar materiais',icon:Table2,to:'records'},{name:'Blocos',desc:'Organizar por grupos e processos',icon:Layers3,to:'blocks'},{name:'Notas fiscais',desc:'Vincular materiais em Pedido',icon:ReceiptText,to:'invoices'},{name:'Consulta SAP / Forms',desc:'Localizar códigos rapidamente',icon:Search,to:'lookup'}].map(({name,desc,icon:Icon,to})=><button key={to} onClick={()=>selectPage(to)} className="quick-item"><span className="quick-icon"><Icon size={19}/></span><span><strong>{name}</strong><small>{desc}</small></span><ArrowRight size={17}/></button>)}</div></section></div></>}
    {page==='records'&&<><Heading eyebrow="GESTÃO DE MATERIAIS" title="Lançamentos" description="Planilha de materiais com buscas, filtros, ordenação e atualização individual de status." actions={canWrite&&<><Button variant="secondary" icon={Upload} onClick={()=>setModal({kind:'import'})}>Colar do Excel</Button><Button icon={Plus} onClick={()=>materialModal()}>Novo material</Button></>}/><section className="panel"><Subhead title="Planilha de lançamentos" description={`${filtered.length} material(is) encontrado(s)`} actions={<><ExcelExport filters={filter} sort={sort}/><ExportButton rows={filtered}/><div className="sort-control"><ArrowUpDown size={15}/><Select aria-label="Ordenar" value={sort} onChange={setSort}>{SORTS.map(([k,v])=><option key={k} value={k}>{v}</option>)}</Select></div></>}/><Filters value={filter} set={setFilter} sites={shown.sites} invoice/><div className="date-filters"><label>De <TextInput type="date" value={filter.from} onChange={v=>setFilter(p=>({...p,from:v}))}/></label><label>Até <TextInput type="date" value={filter.to} onChange={v=>setFilter(p=>({...p,to:v}))}/></label></div>{canWrite&&selected.length>0&&<div className="bulk-bar"><strong>{selected.length} selecionado(s)</strong><Select value={blockStatus} onChange={setBlockStatus}>{STATUSES.filter(s=>s!=='nota_recebida').map(s=><option key={s} value={s}>{STATUS_NAMES[s]}</option>)}</Select><Button small icon={Check} disabled={busy} onClick={onStatus}>Alterar status</Button><Button small variant="secondary" disabled={busy} onClick={()=>setSelected([])}>Desmarcar</Button><Button small variant="danger" icon={Trash2} disabled={busy} onClick={deleteSelectedMaterials}>Excluir selecionados</Button></div>}<MaterialTable rows={rows} selection={selected} showCheckbox={canWrite} onSelect={toggleSelect} onSelectAll={toggleSelectAll} onEdit={canWrite?materialModal:null} onOpenInvoice={r=>invoiceModal(shown.invoices.find(x=>x.id===r))}/><Pagination current={current} pages={pages} total={filtered.length} onPage={setPageno}/></section></>}
    {page==='blocks'&&<>
-    <Heading eyebrow="ORGANIZAÇÃO DE MATERIAIS" title="Blocos de trabalho" description="Organize materiais pendentes, misture processos e ajuste a ordem dos blocos. Consulte os itens faturados em Notas fiscais." actions={canWrite&&<><Button variant="secondary" icon={Layers3} disabled={busy} onClick={()=>run(autoGroupMaterials,'Materiais elegíveis sem bloco organizados; notas preservadas')}>Organizar sem bloco</Button><Button icon={Plus} disabled={busy} onClick={()=>setModal({kind:'block'})}>Criar bloco</Button></>}/>
+    <Heading eyebrow="ORGANIZAÇÃO DE MATERIAIS" title="Blocos de trabalho" description="Selecione materiais pendentes para criar um bloco ou movê-los. O bloco se encerra quando sai a última pendência." actions={canWrite&&<><Button variant="secondary" icon={Layers3} disabled={busy} onClick={()=>run(autoGroupMaterials,'Materiais elegíveis sem bloco organizados; notas preservadas')}>Organizar sem bloco</Button><Button icon={Plus} disabled={busy||!blockSelected.length} onClick={()=>setModal({kind:'block'})}>Criar bloco</Button></>}/>
     <div className="workflow-steps"><span>1 · <b>A pedir</b> — aguardando solicitação</span><ChevronRight size={15}/><span>2 · <b>Pedido</b> — solicitado no SAP</span><ChevronRight size={15}/><span>3 · <b>Nota recebida</b> — consultar em Notas fiscais</span></div>
     <section className="panel block-toolbar enhanced-block-toolbar">
      <div className="block-filters-full"><Filters value={blockFilters} set={setBlockFilters} sites={shown.sites} operational showSort sort={blockSort} setSort={setBlockSort}/></div>
-     {canWrite&&<div className="block-move-bar"><strong>{blockSelected.length} selecionado(s)</strong><Select aria-label="Bloco de destino" value={targetBlock} onChange={setTargetBlock}><Opts items={destinations.map(({block,members,pending})=>[block.id,pending.length?`${block.label} · ${pending.length} pendente(s) · ${members.length} no total`:`Vazio · ${block.name}`])} blank="Mover para Sem bloco"/></Select><Button variant="secondary" small icon={MoveRight} disabled={busy||!blockSelected.length} onClick={()=>run(()=>moveMaterials(blockSelected,targetBlock,shown.materials),'Materiais movidos')}>Mover selecionados</Button><Button variant="secondary" small disabled={!blockSelected.length||busy} onClick={()=>setBlockSelected([])}>Desmarcar</Button></div>}
+     {canWrite&&<div className="block-move-bar"><strong>{blockSelected.length} selecionado(s)</strong><Select aria-label="Bloco de destino" value={targetBlock} onChange={setTargetBlock}><Opts items={blockOptions.map(block=>[block.id,block.label])} blank="Mover para Sem bloco"/></Select><Button variant="secondary" small icon={MoveRight} disabled={busy||!blockSelected.length} onClick={()=>run(()=>moveMaterials(blockSelected,targetBlock,shown.materials),'Materiais movidos')}>Mover selecionados</Button><Button variant="secondary" small disabled={!blockSelected.length||busy} onClick={()=>setBlockSelected([])}>Desmarcar</Button></div>}
     </section>
     <section className="blocks-section" aria-label="Blocos ativos">
      <Subhead title="Blocos ativos" description={`${visibleBlocks.length} de ${active.length} blocos · Numeração pela ordem de trabalho, antes dos filtros.`}/>
@@ -399,21 +411,9 @@ export default function App(){
      {!visibleBlocks.length&&<p className="section-empty">Nenhum bloco com pendências nesta visualização.</p>}
     </section>
     <section className="blocks-section" aria-label="Materiais temporariamente sem bloco">
-     <Subhead title="Temporariamente sem bloco" description="Materiais retirados manualmente permanecem aqui. Organize quando quiser; cadastros novos não os movimentam."/>
+     <Subhead title="Temporariamente sem bloco" description="Aqui ficam as pendências sem grupo, inclusive após a exclusão de uma nota. Novos cadastros não as movimentam."/>
      <BlockPanel block={{id:null,label:'Sem bloco'}} members={unassigned} rows={filterRows(unassigned)} selected={blockSelected} setSelected={setBlockSelected} canWrite={canWrite} busy={busy} onEdit={materialModal} onStatus={(ids,status)=>run(()=>setMaterialStatus(ids,status,shown.materials),'Status dos materiais atualizado')}/>
     </section>
-    {canWrite&&inactive.length>0&&<details className="panel block-management">
-      <summary>Gerenciar blocos vazios ou sem pendências ({inactive.length})</summary>
-      <p className="muted">Blocos vazios ficam disponíveis como destino. Encerrar remove somente o agrupamento.</p>
-      <div className="block-move-bar">
-       <Select aria-label="Gerenciar bloco inativo" value={inactiveId} onChange={setInactiveId}>
-        <Opts blank="Escolher agrupamento" items={inactive.map(({block,members})=>[block.id,
-          `${block.name} · ${members.length?'Sem pendências':'Vazio'} · ${block.id.slice(0,8)}`])}/>
-       </Select>
-       <Button small variant="secondary" disabled={!managed||busy} onClick={()=>setModal({kind:'block',record:managed.block})}>Renomear</Button>
-       <Button small variant="secondary" disabled={!managed||busy} onClick={()=>closeBlockConfirm(managed.block)}>Encerrar agrupamento</Button>
-      </div>
-    </details>}
    </>}
    {page==='invoices'&&<>
      <Heading eyebrow="DOCUMENTOS FISCAIS" title="Notas fiscais" description="Vincule os materiais solicitados no SAP, inclusive de diferentes blocos e processos." actions={canWrite&&<Button icon={Plus} onClick={()=>invoiceModal()}>Registrar NF</Button>}/>
@@ -437,10 +437,10 @@ export default function App(){
    {page==='settings'&&<><Heading eyebrow="ADMINISTRAÇÃO" title="Configurações" description="Gerencie os sites e verifique a conexão e permissões do ambiente."/><div className="settings-grid"><section className="panel"><Subhead title="Sites e centros" description="Localidades disponíveis no cadastro de materiais." actions={canWrite&&<Button small icon={Plus} onClick={()=>setModal({kind:'site'})}>Adicionar site</Button>}/><div className="auxiliary-filters"><div className="search-field"><Search size={16}/><TextInput value={siteSearch} onChange={setSiteSearch} placeholder="Pesquisar site, centro, transportadora ou região"/></div></div><div className="site-list">{[...shown.sites].filter(s=>!siteSearch||[s.name,s.center_code,s.region,s.carrier_info].some(v=>String(v||'').toLowerCase().includes(siteSearch.toLowerCase()))).sort((a,b)=>a.name.localeCompare(b.name)).map(s=><div key={s.id} className="site-row"><div className="site-icon"><MapPin size={18}/></div><div><strong>{s.name}</strong><small>{s.region||'Sem região'} · {s.center_code||'Sem centro'}</small></div>{canWrite&&<div className="inline-buttons"><button className="icon-button" onClick={()=>setModal({kind:'site',record:s})} title="Editar site"><Pencil size={16}/></button><button className="icon-button" onClick={()=>removeConfirm('sites',s,`o site ${s.name}`)} title="Excluir site"><Trash2 size={16}/></button></div>}</div>)}{!shown.sites.length&&<Empty icon={MapPin} title="Nenhum site cadastrado" description="Cadastre um site para começar a lançar materiais."/>}</div></section><section className="panel"><Subhead title="Ambiente e acesso"/><div className="setting-detail"><span>Armazenamento</span><strong>{cloud?'Supabase PostgreSQL':'Demonstração local'}</strong></div><div className="setting-detail"><span>Permissão atual</span><strong>{canWrite?'Administrador':'Visualizador'}</strong></div><div className="setting-detail"><span>Banco</span><strong>{cloud?'NotaFlow 2 · nf_*':'Dados apenas neste navegador'}</strong></div><div className="notice"><ShieldCheck size={20}/><span>{cloud?'Dados protegidos pelas políticas RLS do Supabase. Usuários visualizadores não podem editar pelo aplicativo nem pela API.':'O modo demonstração salva no navegador. Para compartilhar os dados, configure um Supabase novo conforme o README.'}</span></div>{!cloud&&<Button variant="danger" icon={Trash2} onClick={()=>{if(window.confirm('Apagar TODOS os dados do modo demonstração deste navegador?')){localStorage.removeItem('notaflow-v2-demo-v1');location.reload();}}}>Zerar demonstração</Button>}</section></div>{cloud&&canWrite&&<StoragePanel usage={dbUsage} onRefresh={refreshDbUsage}/>}</>}
   </main></div>
   {toast&&<div className={`toast ${toast.error?'toast-error':''}`} key={toast.at}><div>{toast.error?<AlertCircle size={19}/>:<CheckCircle2 size={19}/>}<span>{toast.message}</span></div><button className="icon-button" onClick={()=>setToast(null)} aria-label="Fechar aviso"><X size={15}/></button></div>}
-  {modal?.kind==='material'&&<MaterialEditor record={modal.record} sites={shown.sites} blocks={blockOptions.some(b=>b.id===modal.record?.block_id)||!modal.record?.block_id?blockOptions:[...blockOptions,{id:modal.record.block_id,label:'Bloco sem pendências'}]} busy={busy} onClose={()=>setModal(null)} onSave={r=>run(()=>saveRow('materials',r),'Material salvo')} onDelete={r=>{if(r.invoice_id)return notify('Desvincule a nota antes de excluir',true);if(window.confirm('Excluir material?'))run(()=>deleteRow('materials',r.id),'Material excluído')}}/>}
+  {modal?.kind==='material'&&<MaterialEditor record={modal.record} sites={shown.sites} blocks={blockOptions} busy={busy} onClose={()=>setModal(null)} onSave={r=>run(()=>saveRow('materials',r),'Material salvo')} onDelete={r=>{if(r.invoice_id)return notify('Desvincule a nota antes de excluir',true);if(window.confirm('Excluir material?'))run(()=>deleteRow('materials',r.id),'Material excluído')}}/>}
   {modal?.kind==='import'&&<ImportEditor sites={shown.sites} blocks={blockOptions} busy={busy} onClose={()=>setModal(null)} onSave={r=>run(()=>saveManyMaterials(r),`${r.length} materiais importados`)}/>}
   {modal?.kind==='invoice'&&<InvoiceEditor key={modal.record?.id||modal.blockId||'new'} invoice={modal.record} materials={shown.materials} entries={shown.entries} initialIds={modal.initialIds} startBlockId={modal.blockId||''} busy={busy} onClose={()=>setModal(null)} onSave={(form,ids,selection)=>run(()=>saveInvoice(form,ids,selection),'Nota fiscal salva; status atualizado')}/>}
-  {modal?.kind==='block'&&<NameEditor title={modal.record?'Editar bloco':'Criar bloco'} record={modal.record} onClose={()=>setModal(null)} onSave={value=>run(()=>saveRow('blocks',{...(modal.record?.id?{id:modal.record.id}:{}),name:value,auto_created:false,position:modal.record?.position??Math.max(-1,...orderedBlocks.map(b=>Number(b.position)||0))+1}),'Bloco salvo')} busy={busy}/>}
+  {modal?.kind==='block'&&<NameEditor title={modal.record?'Editar bloco':'Criar bloco'} record={modal.record} onClose={()=>setModal(null)} onSave={value=>run(()=>saveBlock(value),'Bloco salvo')} busy={busy}/>}
   {modal?.kind==='site'&&<SiteEditor record={modal.record} busy={busy} onClose={()=>setModal(null)} onSave={value=>run(()=>saveRow('sites',value),'Site salvo')}/>}
  </div>;
 }

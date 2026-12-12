@@ -43,7 +43,7 @@ test('demo: registrar NF e encerrar bloco preserva materiais, nota, links e dema
   const s=await demo();const a=await s.create(),b=await s.create(),other=await s.create('3d');
   await s.setMaterialStatus([a.id,b.id],'solicitado');
   const invoiceId=await s.saveInvoice({number:'12345',access_key:'1'.repeat(44),issued_on:'2026-11-11'},[a.id,b.id]);
-  const before=await s.loadAll();await s.closeBlock(a.block_id);await s.create();await s.autoGroupMaterials();
+  const before=await s.loadAll();assert.ok(!before.blocks.some(block=>block.id===a.block_id));await s.create();await s.autoGroupMaterials();
   const after=await s.loadAll();assert.deepEqual(after.invoices,before.invoices);assert.deepEqual(after.invoice_materials,before.invoice_materials);
   for(const old of before.materials){const current=after.materials.find(m=>m.id===old.id);for(const field of ['id','sap_code','forms_code','description','process','status','quantity','unit_price','notes','site_id','invoice_id'])assert.equal(current[field],old[field]);}
   const view=s.mergeView(after);for(const mid of [a.id,b.id]){const material=view.materials.find(m=>m.id===mid);assert.equal(material.block_id,null);assert.equal(material.invoice_id,invoiceId);assert.equal(material.invoice_number,'12345');assert.equal(material.invoice_issued_on,'2026-11-11');}

@@ -24,16 +24,26 @@ export function authorize(headers, env) {
   };
 }
 
-export function checkOrigin(headers, env, res) {
+export function checkOrigin(headers, env, res, method) {
   const origin = headers.origin;
   if (!origin) return;
   const allowed = (env.NOTAFLOW_ORIGINS || '').split(',').map(s => s.trim());
-  if (!/^https?:\/\//.test(origin) || !allowed.includes(origin)) {
+  // "null" também identifica documentos sandboxed. Nunca confiar na origem,
+  // nunca usar cookies. O GET continua exigindo Bearer explícito em authorize().
+  const opaque = origin === 'null';
+  const permitted = opaque
+    ? !headers.cookie && (method === 'GET' || (
+        method === 'OPTIONS' && headers['access-control-request-method'] === 'GET' &&
+        headers['access-control-request-headers']?.trim().toLowerCase() === 'authorization'
+      ))
+    : /^https?:\/\//.test(origin) && allowed.includes(origin);
+  if (!permitted) {
     throw new ApiError(403, 'FORBIDDEN', 'Origem não autorizada.');
   }
   res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', opaque ? 'Authorization' : 'Authorization, Content-Type');
+  res.setHeader('Access-Control-Expose-Headers', 'Retry-After');
 }
 
 // Opcional, compartilhado por todas as instâncias. Sem dados operacionais ou tokens na chave.

@@ -46,7 +46,6 @@
 .block-stage-stats span{padding:5px 8px;border-radius:7px;background:#f1f3f8;color:#52617c}
 .block-stage-stats .stage-draft{background:#edf1f7;color:#596a84}
 .block-stage-stats .stage-requested{background:#fff4db;color:#9a6315}
-.block-stage-stats .stage-invoiced{background:#e5f8ed;color:#257549}
 .block-primary-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:rgba(237,243,255,.55);border-top:1px solid #e5eaf3;border-bottom:1px solid #e5eaf3}
 .block-primary-actions .btn{flex:1 1 175px;justify-content:center}
 .block-item{border-left:3px solid transparent}
@@ -142,7 +141,7 @@
 
 .block-summary{display:grid;gap:4px;color:var(--muted);font-size:12px;line-height:1.5}
 .block-summary strong{font-size:13px;color:#344665}
-.block-management summary,.selection-review summary,.invoice-details summary{cursor:pointer;font-size:13px;color:#3756a6;font-weight:650}
+.selection-review summary,.invoice-details summary{cursor:pointer;font-size:13px;color:#3756a6;font-weight:650}
 .invoice-mode{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;margin:10px 0;color:var(--muted)}
 .invoice-mode small{flex:1 1 220px;font-size:12px}
 .selection-review{padding:10px;background:#f2f6ff;margin:10px 0;border-radius:8px;max-height:160px;overflow:auto}

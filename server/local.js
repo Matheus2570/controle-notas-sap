@@ -6,6 +6,9 @@ import detail from '../api/v1/pecas/[id].js';
 
 const files = new Map([
   ['/api/docs',['../public/api/docs.html','text/html']],
+  ['/api/consulta.html',['../public/api/consulta.html','text/html']],
+  ['/api/copilot.txt',['../PROMPT-INTEGRACAO-COPILOT.md','text/plain']],
+  ['/api/integracao.txt',['../docs/INTEGRACAO-HTML.md','text/plain']],
   ['/api/openapi.yaml',['../docs/openapi.yaml','application/yaml']]
 ]);
 

@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { ApiError } from './access.js';
 import { statuses } from './query.js';
-import { itemTotal } from '../src/domain.js';
+import { itemTotal, isPending } from '../src/domain.js';
 
 const externalStatus = new Map([...statuses].map(([label,code])=>[code,label]));
 let pool;
@@ -46,7 +46,7 @@ function mapMaterial(row, permissions) {
     valor_unitario:permissions.financial ? Number(row.unit_price) : null,
     valor_total:permissions.financial ? itemTotal(row) : null,
     envio:{confirmado:null,destino:null,data_envio:null},
-    bloco_atual:row.block_id ? {id:row.block_id} : null,
+    bloco_atual:row.block_id && isPending(row) ? {id:row.block_id} : null,
     atualizado_em:new Date(row.updated_at).toISOString()
   };
 }

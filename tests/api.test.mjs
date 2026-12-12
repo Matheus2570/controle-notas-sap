@@ -112,6 +112,7 @@ test('pesquisa exata, filtros combinados, repetição de SAP, paginação e 404'
   const spec=JSON.parse(readFileSync(new URL('../docs/openapi.yaml',import.meta.url),'utf8'));
   assert.deepEqual(Object.keys(all.data[0]).sort(),spec.components.schemas.Peca.required.toSorted());
   assert.equal(spec.openapi,'3.1.0');
+  assert.equal(spec.info.version,'1.0.0');
   assert.deepEqual(all.data.map(m=>m.id),[a,b]);
   assert.deepEqual(all.pagination,{page:1,limit:50,total:2});
   assert.equal(all.data[0].codigo_forms,'003');assert.equal(all.data[0].unidade.nome,'Local A');
@@ -137,6 +138,7 @@ test('mesma URL vê edição, status, NF e encerramento no próximo GET, com uma
   const key='0'+'2'.repeat(43);
   const nf=await db.query("select public.nf_save_invoice(null,'0009',$1,'2026-12-10','sigiloso',$2) id",[key,[a,c]]);
   const received=(await call(path)).data;
+  assert.equal(received.bloco_atual,null);
   assert.equal(received.status,'nota_recebida');assert.equal(received.nota_fiscal.numero,'0009');
   assert.equal(received.nota_fiscal.chave_acesso,null);assert.equal(received.nota_fiscal.id,nf.rows[0].id);
   assert.equal(received.nota_fiscal.data_emissao,'2026-12-10');assert.equal(received.envio.confirmado,null);
@@ -177,4 +179,23 @@ test('adaptação Node das rotas reais exige autenticação inclusive no health'
       assert.equal(response.status,401);
     }
   }finally{app.close();}
+});
+
+test('CORS para origens opacas exige preflight GET com Authorization e mantém autenticação',async()=>{
+  const headers={origin:'null','access-control-request-method':'GET','access-control-request-headers':'authorization'};
+  const preflight=await fetch(base+'/pecas',{method:'OPTIONS',headers});
+  assert.equal(preflight.status,204);
+  assert.equal(preflight.headers.get('access-control-allow-origin'),'null');
+  assert.equal(preflight.headers.get('access-control-allow-credentials'),null);
+  assert.equal(preflight.headers.get('access-control-allow-headers'),'Authorization');
+  assert.equal(preflight.headers.get('access-control-expose-headers'),'Retry-After');
+  for(const invalid of [{'access-control-request-method':'DELETE'},{'access-control-request-headers':'content-type'},{cookie:'a=b'}]){
+    const res=await fetch(base+'/pecas',{method:'OPTIONS',headers:{...headers,...invalid}});
+    assert.equal(res.status,403);
+    assert.equal(res.headers.get('access-control-allow-origin'),null);
+  }
+  for(const path of ['/health','/pecas','/pecas/'+a]){
+    assert.equal((await call(path,{origin:'null',authorization:''})).status,401);
+    assert.equal((await call(path,{origin:'null'})).status,200);
+  }
 });

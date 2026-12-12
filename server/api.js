@@ -21,7 +21,7 @@ export function handler(route, {env=process.env, query, request}={}) {
         res.setHeader('Allow','GET, OPTIONS');
         throw new ApiError(405,'METHOD_NOT_ALLOWED','Método não permitido.');
       }
-      checkOrigin(req.headers,env,res);
+      checkOrigin(req.headers,env,res,req.method);
       if (req.method==='OPTIONS') return send(res,204);
       const permissions = authorize(req.headers,env);
       const params = parameters(route,req.url);

@@ -59,12 +59,8 @@ test('blocos temporários: agrupar, misturar, faturar, encerrar e recarregar pre
   await expect(mixed).toHaveCount(0);await expect(cnc.locator('h3')).toHaveText('BLOCO 001');
   await expect(page.getByText('Pronto para encerrar')).toHaveCount(0);
   const before=await state(page);expect(before.invoices[0].access_key).toBe('0'+'1'.repeat(43));
-  expect(before.blocks.some(b=>b.id===mixedId)).toBeTruthy();
-  await page.locator('.block-management summary').click();
-  await page.getByLabel('Gerenciar bloco inativo').selectOption(mixedId);
-  const close=page.getByRole('button',{name:'Encerrar agrupamento',exact:true});
-  page.once('dialog',dialog=>dialog.dismiss());await close.click();await expect(close).toBeVisible();
-  page.once('dialog',dialog=>dialog.accept());await close.click();
+  expect(before.blocks.some(b=>b.id===mixedId)).toBeFalsy();
+  await expect(page.getByLabel('Bloco de destino').locator('option')).toHaveCount(2);
   await expect(page.locator('.block-management')).toHaveCount(0);
   let after=await state(page);
   expect(after.invoices).toEqual(before.invoices);expect(after.invoice_materials).toEqual(before.invoice_materials);
@@ -120,7 +116,8 @@ test('UUID, filtros e pendências parciais preservam seleção fiscal e valores'
   await expect(third.locator('.block-item')).toHaveCount(2);
   await expect(active).not.toContainText('023 item');
   await expect(third.locator('.block-summary')).toContainText('2 pendentes · R$ 46,00');
-  await expect(third.locator('.block-summary')).toContainText('Total vinculado · 3 materiais · R$ 66,00');
+  await expect(third.locator('.block-summary')).not.toContainText('Total vinculado');
+  expect((await state(page)).materials.filter(m=>m.invoice_id).every(m=>!m.block_id)).toBeTruthy();
   await third.locator('.block-item input').first().check();
   await page.getByLabel('Pesquisar SAP, Forms ou descrição').fill('000088');
   await page.getByLabel('Filtrar processo').selectOption('3d');
@@ -173,4 +170,22 @@ test('NF com 20 itens de dois blocos, chave longa sem truncamento, edição e re
   await dialog.getByLabel('Observações').fill('Revisada');await save.click();await expect(dialog).toBeHidden();
   expect((await state(page)).invoice_materials.length).toBe(20);
   await navigate(page,'Histórico');await expect(page.locator('.activity-entry')).not.toHaveCount(0);
+});
+
+test('criação exige pendências e encerra a origem ao mover o último material',async({page})=>{
+  await seedSite(page);
+  await create(page,'Item único');
+  await navigate(page,'Blocos');
+  const createBlock=page.getByRole('button',{name:'Criar bloco',exact:true});
+  await expect(createBlock).toBeDisabled();
+  const old=(await state(page)).blocks[0].id;
+  await page.getByRole('checkbox',{name:'Selecionar Item único'}).check();
+  await createBlock.click();
+  await page.getByLabel('Nome do bloco').fill('Novo lote');
+  await page.getByRole('button',{name:'Salvar bloco'}).click();
+  await expect(page.locator('.blocks-grid h3')).toHaveText(['BLOCO 001 — Novo lote']);
+  const data=await state(page);
+  expect(data.blocks).toHaveLength(1);
+  expect(data.blocks[0].id).not.toBe(old);
+  expect(data.materials[0].block_id).toBe(data.blocks[0].id);
 });

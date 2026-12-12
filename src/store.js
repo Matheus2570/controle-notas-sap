@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { blockMaintenance } from './blocks.js';
 
 import {
   id,
@@ -64,9 +65,25 @@ const read = () => {
   return memory;
 };
 
-const write = () => {
+const write = ({creatingBlock = false} = {}) => {
+  if (!creatingBlock) reconcileDemoBlocks(memory);
   localStorage.setItem(KEY, JSON.stringify(memory));
 };
+
+function reconcileDemoBlocks(db) {
+  const {close, detach} = blockMaintenance(db);
+  if (!close.length && !detach.length) return false;
+  const closed = new Set(close.map(b => b.id));
+  const finished = new Set(detach.map(m => m.id));
+  for (const m of db.materials) {
+    if (!closed.has(m.block_id) && !finished.has(m.id)) continue;
+    Object.assign(m, {block_id:null, position:0, updated_at:now()});
+    log('materials', m.id, 'update', materialRef(m) + ' · retirado do bloco');
+  }
+  db.blocks = db.blocks.filter(b => !closed.has(b.id));
+  for (const block of close) log('blocks', block.id, 'delete', block.name);
+  return true;
+}
 
 const log = (
   entity,
@@ -191,6 +208,7 @@ async function fetchRecentActivity() {
 
 export async function loadAll() {
   if (!cloud) {
+    if (reconcileDemoBlocks(read())) localStorage.setItem(KEY, JSON.stringify(memory));
     const data = structuredClone(read());
     data.activity = data.activity.slice(0, 150);
     return data;
@@ -408,7 +426,7 @@ export async function saveRow(
       groupUnassignedDemo([saved.id]);
     }
 
-    write();
+    write({creatingBlock:table === 'blocks' && !original});
 
     return structuredClone(saved);
   }
@@ -1201,7 +1219,8 @@ export function mergeView(raw) {
     const invoiceId = links.get(m.id)?.invoice_id || null;
     const nf = invoices.get(invoiceId);
     const item = {
-      ...m, invoice_id: invoiceId, invoice_number: nf?.number || '',
+      ...m, block_id: !invoiceId && isPending(m) ? m.block_id : null,
+      invoice_id: invoiceId, invoice_number: nf?.number || '',
       invoice_issued_on: nf?.issued_on || '', site_name: sites.get(m.site_id)?.name || ''
     };
     if (nf) {

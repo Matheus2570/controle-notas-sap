@@ -1,44 +1,77 @@
-# Como conectar o HTML de peças ao NotaFlow
+# NotaFlow no navegador | Guia para o operador e o Copilot
 
-## O que você precisa receber
+## Primeira consulta
 
-- A URL base confirmada para o ambiente, terminando em `/api/v1`.
-- Um token de integração por canal seguro ou uma referência ao segredo no cofre do seu backend. O administrador do NotaFlow precisa do SHA-256 correspondente. Mantenha o token fora do chat do Copilot.
-- A lista de unidades e os campos fiscais autorizados. A v1 usa um escopo único por integração.
-- O [contrato](API.md), o [OpenAPI](openapi.yaml), o [prompt para o Copilot](../PROMPT-INTEGRACAO-COPILOT.md) e a pasta [examples](../examples).
+1. Abra https://controle-notas-sap.vercel.app/api/docs e escolha “Baixar HTML”. Também é possível abrir https://controle-notas-sap.vercel.app/api/consulta.html diretamente.
+2. Abra o arquivo salvo com dois cliques num Edge ou Chrome atual. Confira a origem do arquivo. Não use cópias alteradas por terceiros. Não é necessário instalar nada ou iniciar um servidor.
+3. Receba o token de leitura por canal privado. Cole só o valor em “Token de leitura” e clique em “Conectar”. Não salve a senha no navegador. O token é diferente da senha do NotaFlow, da chave fiscal e do hash SHA-256.
+4. Sem filtros, a consulta traz todos os lançamentos autorizados. Clique em Próxima para navegar. Para restringir, informe Forms, SAP ou ambos e clique em Atualizar. Preserve zeros. Expanda a resposta JSON para ver todos os campos da página.
+5. Escolha 30, 60 ou 120 segundos ou desligue a atualização automática. O padrão é 60 segundos após terminar cada ciclo. Novos filtros só entram em vigor ao clicar em Atualizar. Use Desconectar ao terminar.
 
-## Fluxo de consulta
+Não envie token, dados da empresa, respostas reais ou capturas com informações privadas ao Copilot. Forneça apenas um HTML sem segredos ou dados comerciais, o objetivo desejado e o prompt em https://controle-notas-sap.vercel.app/api/copilot.txt. Se o Copilot não abrir links, copie este guia e a especificação pública. Nenhum acesso ao repositório é necessário.
 
-1. O operador entra no sistema de peças. Seu servidor valida a sessão e o direito de consultar as unidades e os campos solicitados.
-2. O HTML faz GET para `/integracao/pecas` na mesma origem. Ele transmite filtros com `URLSearchParams` e usa a sessão normal.
-3. O servidor chama a rota fixa `GET /api/v1/pecas` com seu próprio token Bearer. O servidor só envia filtros permitidos. Preserve os filtros de autorização mesmo se o navegador tentar trocá-los. Se cada operador tiver uma unidade diferente, derive `unidade_id` da sessão aprovada no servidor e limite também o acesso ao detalhe por UUID.
-4. A API aplica RLS, filtra os dados no Supabase e responde com JSON, sem cache de resultados. O proxy mantém `Cache-Control: private, no-store`. Não armazene respostas em service workers ou localStorage. Cada consulta volta à fonte. Não é preciso republicar após alterações.
-5. O HTML apresenta todos os lançamentos correspondentes com paginação e permite escolher pelo UUID. Comece na página 1 após alterar os filtros. Use atualização manual ou defina a política de consulta no sistema consumidor.
+## Referência da versão 1.0.0
 
-Uma página aberta diretamente pelo sistema de arquivos ou uma hospedagem que só entrega HTML estático precisa de uma função serverless ou backend com autenticação. Um proxy público que repassa consultas de qualquer visitante equivale a liberar os dados. CORS e ocultação do código não protegem credenciais.
+Base https://controle-notas-sap.vercel.app/api/v1
+Documentação https://controle-notas-sap.vercel.app/api/docs
+OpenAPI https://controle-notas-sap.vercel.app/api/openapi.yaml
 
-## Rodar o exemplo completo
+- GET /health retorna success e status "ok" quando a leitura está disponível.
+- GET /pecas retorna {success:true, data:[...], pagination:{page,limit,total}}. Uma consulta sem resultados retorna lista vazia com HTTP 200.
+- GET /pecas/{id} usa UUID do material e retorna {success:true, data:{...}}. Ausente ou fora do escopo retorna 404.
+- As três rotas exigem Authorization: Bearer <token> e fazem nova leitura. OPTIONS é automático no navegador. Não há gravação nem envio de alterações pelo servidor ao cliente.
+- Apenas /pecas aceita parâmetros. Combine com URLSearchParams sem repetir nem enviar valores vazios. Todos os filtros precisam coincidir. Limite da URL de 2.048 caracteres.
+- codigo_forms, codigo_sap e numero_nf exigem texto exato de até 80 caracteres. unidade exige nome exato de até 120. descricao busca trecho literal de até 150, ignorando caixa, com acentos. id e unidade_id exigem UUID. processo aceita cnc, 3d, outro ou indefinido. status aceita um valor da lista abaixo.
+- page vai de 1 a 10.000, padrão 1. limit vai de 1 a 100, padrão 50. A ordem é pelo UUID. Cada página lê o estado confirmado daquele momento. Se o total mudar ou houver duplicatas, reinicie o ciclo. Não há garantia de uma única fotografia entre páginas. Para mais de um milhão de registros, particione por unidade ou processo.
 
-Use Node 22 e credenciais de homologação. O exemplo funciona sem dependências adicionais. O HTML e o JavaScript ficam em [consulta-api.html](../examples/consulta-api.html) e [consulta-api.js](../examples/consulta-api.js). O servidor [proxy.mjs](../examples/proxy.mjs) só escuta em loopback e exige autenticação HTTP Basic local para a demonstração.
+## Como interpretar os dados
 
-1. Se o NotaFlow rodar localmente, o responsável configura `.env.api.local` e inicia `npm run api:local`. Também é possível usar uma URL HTTPS já publicada de homologação.
-2. No diretório do kit, configure estas variáveis pelo cofre ou em `.env.proxy.local` privado e temporário, fora da pasta publicada. Substitua os marcadores.
+- id identifica o lançamento. codigo_forms, codigo_sap e descricao são textos opcionais. Códigos podem se repetir. processo identifica o processo produtivo. quantidade é numérica. unidade contém id e nome quando disponíveis.
+- status aceita a_pedir (rascunho), pedido (solicitado no SAP), nota_recebida (recebimento fiscal), concluido (conclusão operacional) e cancelado. Pendência de bloco exige a_pedir ou pedido e nota_fiscal nula. bloco_atual contém apenas id ou é null.
+- nota_fiscal é null sem vínculo. Quando presente, contém id, numero, chave_acesso e data_emissao. Use o UUID da NF para agrupar seus materiais. A chave de 44 dígitos pode ser nula. Nunca converta códigos, número da nota ou chave em números.
+- valor_unitario e valor_total são números em reais se autorizados. O total arredonda quantidade vezes preço ao centavo por linha. Null significa indisponível. Zero é válido.
+- pedido.data_solicitacao é a data informada no cadastro. pedido.numero e envio.confirmado, envio.destino e envio.data_envio permanecem nulos. Nenhum status comprova entrega física. Preserve datas civis AAAA-MM-DD. atualizado_em indica a atualização mais recente do material ou da nota em UTC e não é um cursor de sincronização.
 
-```dotenv
-NOTAFLOW_API_BASE=http://127.0.0.1:3000/api/v1
-NOTAFLOW_API_TOKEN=<token_do_backend_de_homologacao>
-DEMO_PASSWORD=<senha_local_independente_de_16_ou_mais_caracteres>
+## Adaptação em JavaScript
+
+O HTML de demonstração contém uma implementação completa, incluindo cancelamento e tratamento de erros. Esta função independente pode ser chamada dentro do script do seu HTML. Passe o token de um campo de senha em memória e um objeto de filtros, por exemplo {processo:'cnc'}. Não defina o endereço de destino por parâmetro externo.
+
+```js
+async function consultarPecas(token, filtros = {}) {
+  const itens = new Map();
+  let total;
+  for (let page = 1; page <= 10000; page++) {
+    const url = new URL('https://controle-notas-sap.vercel.app/api/v1/pecas');
+    for (const [nome, valor] of Object.entries(filtros)) {
+      if (valor != null && String(valor).trim()) url.searchParams.set(nome, String(valor).trim());
+    }
+    url.searchParams.set('page', page);
+    url.searchParams.set('limit', 100);
+    const r = await fetch(url, {
+      headers: {Authorization: 'Bearer ' + token}, credentials: 'omit',
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000)
+    });
+    if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), {
+      status: r.status, retryAfter: Number(r.headers.get('Retry-After')) || 60
+    });
+    const {data, pagination: p} = await r.json();
+    total ??= p.total;
+    for (const m of data) itens.set(m.id, m);
+    if (p.total !== total || itens.size !== Math.min(page * p.limit, total))
+      throw new Error('Lista alterada. Repita a consulta.');
+    if (itens.size === total) return [...itens.values()];
+    await new Promise(resolve => setTimeout(resolve, 1100));
+  }
+  throw new Error('Refine os filtros para reduzir a quantidade de páginas.');
+}
 ```
 
-3. Inicie o exemplo com `node --env-file=.env.proxy.local examples/proxy.mjs`. Se o ambiente já fornece as variáveis, use `node examples/proxy.mjs`.
-4. Acesse [a demonstração](http://127.0.0.1:3100/) pelo endereço IP indicado. Entre como `demo` com a senha local. O token Bearer fica no processo Node. A API de produção deve usar HTTPS. O exemplo local não deve ser exposto à internet.
-5. Preencha SAP, Forms ou descrição com um dado fictício conhecido no banco autorizado. Combine os filtros para restringir. A página apresenta 20 resultados por vez, com opção de carregar mais. Sem resultado, confira zeros, acentos e escopo. O exemplo mostra o status da operação. Envio físico permanece desconhecido.
-6. No ambiente de teste, confirme uma alteração no NotaFlow e repita a consulta. Confira a chave quando autorizada, ausência de campos privados e a mensagem quando não houver resultados. Na aba de rede do navegador devem aparecer apenas chamadas ao proxy local. Finalize o processo com Ctrl+C.
+Atualize sua tabela ou relatório somente com o conjunto completo, usando textContent. Programe o próximo ciclo com setTimeout ao terminar o anterior. Não execute requisições em paralelo a cada tecla. Uma consulta de 230 itens consome três GETs. Prefira filtros e intervalos maiores para grandes volumes. As abas em segundo plano podem sofrer atrasos. Com a página fechada não há atualização.
 
-## Adaptação no sistema existente
+## Erros e segurança
 
-- Substitua a autenticação Basic da demonstração pela sessão real do usuário, protegida por HTTPS. Aplique autorização e limite de requisições também no proxy. Use destinos fixos e rejeite redirecionamentos. Não aceite URL de destino ou cabeçalho de integração vindos do cliente.
-- No exemplo, `401` do proxy significa que o usuário precisa entrar. Se a API rejeitar a credencial do servidor, o proxy responde com falha de integração, sem repassar a credencial nem induzir o navegador a pedir o token. Trate 400, 403, 404, 405, 429, falhas de rede e 5xx conforme o contrato.
-- Use `textContent` para dados recebidos e mantenha identificadores em texto. Diferencie valores nulos de zero. Ao consultar por ID, use a rota de detalhe com UUID validado. Cada material tem identidade própria, mesmo quando SAP, número de NF ou descrição se repetem.
-- O endpoint de listagem aceita filtros adicionais. Consulte a referência em `/api/docs`. Não confunda publicação inicial, rotação de segredo e leitura de dados. Apenas as duas primeiras podem exigir nova implantação.
-- Para o Copilot, anexe o HTML original, os arquivos de exemplo e a documentação com o prompt. Remova dados e configurações privadas dos anexos.
+A API responde com {success:false,error:{code,message}} quando possível. Em 400 corrija os filtros. Em 401 descarte a credencial e peça nova conexão. Em 403 verifique origem e permissões. Em 404 confira o UUID. Em 405 use GET. Em 429 respeite Retry-After em segundos e espere pelo menos 60 segundos se ausente. O limitador compartilhado opcional admite 60 GETs válidos por minuto quando habilitado. Podem existir limites da hospedagem. Em timeout, rede ou 5xx aumente o intervalo progressivamente e sinalize falha. Nunca trate uma falha como ausência de materiais.
+
+“Failed to fetch” pode indicar rede, certificado ou CORS. Tente o link oficial hospedado. Não desative proteções do navegador. Um arquivo local normalmente envia Origin: null. Outros documentos também podem enviar essa origem. O servidor permite a consulta local com Bearer explícito e sem cookies. Não use mode no-cors, cabeçalhos extras ou credenciais automáticas. Sites HTTP/HTTPS externos continuam sujeitos às origens configuradas.
+
+Use apenas HTML revisado e confiável. Scripts executados na página e extensões com acesso podem ler a credencial e a resposta. Não guarde tokens em código, links, console, cookies ou armazenamento do navegador. O HTML oficial restringe a conexão ao domínio da API. Desconectar limpa a aba. O token existente continua válido para quem possuir uma cópia, com o mesmo escopo de unidades e campos. Não há revogação individual nem validade automática. A rotação do token afeta as integrações que o compartilham. Se o operador não puder ter esse acesso, mantenha o token em backend autenticado, como no exemplo opcional para servidores do projeto.

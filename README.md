@@ -2,9 +2,9 @@
 
 Aplicativo React + Vite + Supabase para controle de materiais SAP, Forms, blocos de trabalho e notas fiscais.
 
-**Atualização para banco existente.** Leia o [guia de implantação e reversão](docs/IMPLANTACAO.md). Confira [DIAGNOSTICO.sql](supabase/DIAGNOSTICO.sql) antes e depois. O SQL incremental é [EVOLUCAO_OPERACIONAL.sql](supabase/EVOLUCAO_OPERACIONAL.sql). A API usa [API_LEITURA.sql](supabase/API_LEITURA.sql) separadamente. Valide em homologação e obtenha autorização para produção.
+**Atualização da instalação já configurada.** Publique o código normalmente. Não há novo SQL nem novas variáveis. Veja o [guia de implantação](docs/IMPLANTACAO.md).
 
-**API de consulta.** Consulte [API.md](docs/API.md), [OpenAPI](docs/openapi.yaml), [integração do HTML](docs/INTEGRACAO-HTML.md), [exemplo](examples/consulta-api.html) e [prompt do Copilot](PROMPT-INTEGRACAO-COPILOT.md). O backend lê o Supabase a cada requisição autenticada. O navegador do consumidor usa o seu próprio proxy autenticado.
+**API de consulta.** Abra o [HTML independente](public/api/consulta.html) em navegador atual. Consulte [guia do navegador](docs/INTEGRACAO-HTML.md), [prompt do Copilot](PROMPT-INTEGRACAO-COPILOT.md), [contrato](docs/API.md) e [OpenAPI](docs/openapi.yaml). O proxy em `examples/` permanece opcional para sistemas com backend.
 
 **Excel.** Veja [chave NF-e e relatório](EXPORTACAO-EXCEL.md).
 
@@ -29,7 +29,7 @@ Aplicativo React + Vite + Supabase para controle de materiais SAP, Forms, blocos
 **Recomendado: crie um novo projeto Supabase.** Assim o banco começa realmente vazio, sem risco de apagar os registros de outra aplicação. Não execute os scripts legados `schema.sql`, `roles_upgrade.sql` etc. nesta instalação nova.
 
 1. Crie o projeto em <https://supabase.com>.
-2. No SQL Editor, execute o arquivo inteiro `supabase/BANCO.sql`. Esta instrução se aplica somente a um projeto novo; para o banco existente use a migração indicada no início deste documento.
+2. Somente em projeto novo, execute `supabase/BANCO.sql` inteiro no SQL Editor. A instalação já configurada com API e blocos não precisa de SQL para esta atualização.
 3. Vá em **Authentication → Users** e crie os usuários. Desative cadastro público se o app for interno.
 4. Siga a instrução comentada ao final de `supabase/BANCO.sql` para promover o administrador pelo e-mail. O primeiro admin **não é criado automaticamente** por segurança. Essa etapa é exclusiva da instalação nova.
 5. Na raiz do projeto, crie `.env.local` (não publique esse arquivo):
@@ -72,8 +72,8 @@ Esta versão **não apaga** dados antigos nem importa automaticamente os bancos 
 
 ## Blocos temporários, histórico e armazenamento
 
-O fluxo continua **A pedir → Pedido no SAP → Nota recebida → Concluído**. O cadastro organiza somente os materiais novos elegíveis; itens retirados manualmente permanecem sem bloco. É possível escolher Sem bloco já no cadastro, misturar CNC/3D manualmente, renomear e ordenar os grupos. Encerrar ou excluir um bloco pede confirmação e preserva materiais, notas e vínculos fiscais.
+O fluxo continua **A pedir → Pedido no SAP → Nota recebida → Concluído**. O cadastro agrupa apenas os novos elegíveis. Selecione pendências para criar um grupo manual. É possível misturar processos, renomear, reordenar e desfazer grupos ativos.
 
-A grade mostra somente blocos com pendências. A numeração visual parte de 001 antes dos filtros. Uma nota parcial preserva o grupo e separa os valores pendentes, visíveis e vinculados. Não há limite manual de materiais. O agrupamento automático continua sugerindo lotes de até quatro. O encerramento explícito atua pelo UUID e preserva os vínculos fiscais.
+A grade e os destinos incluem só blocos com pendências. A numeração visual parte de 001 antes dos filtros. Uma nota parcial retira os itens faturados. A última pendência encerra o bloco automaticamente. Uma nota desfeita restaura o status anterior sem recuperar o grupo encerrado. O agrupamento automático sugere lotes de até quatro. Uma NF pode reunir qualquer número de materiais de vários grupos.
 
 `npm test` inclui testes dos gatilhos e das políticas RLS em PostgreSQL local em memória. `npm run test:e2e` verifica a interface em desktop e celular usando somente dados de demonstração isolados. O CI executa os testes de regras/banco e o build antes da integração.

@@ -6,10 +6,16 @@ export default defineConfig({
   plugins: [react(), {
     name: 'notaflow-openapi',
     generateBundle() {
-      this.emitFile({
-        type: 'asset', fileName: 'api/openapi.yaml',
-        source: readFileSync(new URL('./docs/openapi.yaml', import.meta.url)),
-      });
+      for (const [name, source] of [
+        ['openapi.yaml', './docs/openapi.yaml'],
+        ['copilot.txt', './PROMPT-INTEGRACAO-COPILOT.md'],
+        ['integracao.txt', './docs/INTEGRACAO-HTML.md'],
+      ]) {
+        this.emitFile({
+          type: 'asset', fileName: 'api/' + name,
+          source: readFileSync(new URL(source, import.meta.url)),
+        });
+      }
     },
   }],
   server: { host: '0.0.0.0' },

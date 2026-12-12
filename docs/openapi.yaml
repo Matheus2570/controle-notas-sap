@@ -3,7 +3,7 @@
   "info": {
     "title": "NotaFlow | Consulta de peças",
     "version": "1.0.0",
-    "description": "Somente leitura via backend autenticado. O servidor consulta a base primária a cada GET. Dados e exemplos fictícios. Não insira tokens no navegador."
+    "description": "Somente leitura. Cada GET autenticado consulta a base primária. No HTML de confiança, solicite o Bearer em tempo de uso e guarde apenas na memória. Consulte /api/docs para paginação e CORS."
   },
   "servers": [
     {
@@ -346,7 +346,7 @@
       "Integracao": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Token opaco exclusivo do proxy. Nunca usar no HTML."
+        "description": "Token de leitura enviado apenas no cabeçalho Authorization. Nunca inclua o valor no código-fonte, nos parâmetros ou em logs."
       }
     },
     "responses": {
@@ -600,6 +600,7 @@
             }
           },
           "bloco_atual": {
+            "description": "UUID do agrupamento ativo para pendência sem NF. Nulo para materiais faturados, concluídos, cancelados ou sem bloco.",
             "type": [
               "object",
               "null"

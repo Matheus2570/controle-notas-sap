@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://controle-notas-sap.vercel.app; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>NotaFlow · Consulta de materiais</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6fb;color:#162b46;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1160px;margin:auto;padding:clamp(16px,4vw,46px) 16px}
+header,.row,form{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+header,.row{justify-content:space-between;align-items:center}
+h1{font-size:clamp(24px,5vw,34px);letter-spacing:-.04em;margin:3px 0 12px}
+small{font-weight:750;letter-spacing:.13em;color:#2451ad}
+p{color:#465b73;margin:10px 0 0}
+section,details{margin-top:16px;border:1px solid #d6dfed;background:white;border-radius:14px;padding:18px}
+label{flex:1 1 160px;font-weight:600;font-size:14px}
+input,button,select{font:inherit;min-height:43px;border-radius:8px;padding:9px 12px;border:1px solid #b9c7da}
+input,select{display:block;width:100%;margin-top:5px;color:#162b46;background:white}
+button{background:#234fba;border-color:transparent;color:white;cursor:pointer;font-weight:650}
+button.alt{color:#244795;background:#edf2fe}
+button:disabled{cursor:default;opacity:.55}
+#state{background:#e1e8f2;padding:5px 12px;border-radius:18px;font-weight:650;font-size:14px}
+#state.ok{background:#daf5e7;color:#146146}
+#state.error{background:#ffe6e0;color:#9e301e}
+.scroll{overflow:auto;max-height:60vh;margin-top:14px}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}
+th,td{padding:11px;border-bottom:1px solid #e4eaf3;vertical-align:top;overflow-wrap:anywhere;min-width:88px}
+td:nth-child(3){min-width:185px}
+th{background:#eef3fb;position:sticky;top:0;white-space:nowrap;color:#324a67}
+summary{cursor:pointer;font-weight:650}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto;color:#eaf2ff;background:#132842;padding:14px;border-radius:9px}
+</style>
+</head>
+<body>
+<main>
+<header><div><small>NOTAFLOW · SOMENTE LEITURA</small><h1>Consulta de materiais</h1></div>
+<span id="state">Desconectado</span></header>
+<section>
+<form id="login" autocomplete="off">
+<label>Token de leitura<input type="password" id="secret" required autocomplete="off" spellcheck="false" placeholder="Cole o token sem a palavra Bearer"></label>
+<button id="connect">Conectar</button>
+<button type="button" id="disconnect" class="alt" disabled>Desconectar</button>
+</form>
+<p>Use apenas um arquivo de confiança. O token fica na memória desta aba. Desconecte ao terminar.</p>
+</section>
+<section>
+<form id="search">
+<label>Código Forms<input id="forms" maxlength="80" autocomplete="off"></label>
+<label>Código SAP<input id="sap" maxlength="80" autocomplete="off"></label>
+<label>Atualização automática<select id="interval">
+<option value="0">Desligada</option><option value="30">A cada 30 s</option><option value="60" selected>A cada 60 s</option><option value="120">A cada 2 min</option>
+</select></label>
+<button id="refresh" disabled>Atualizar</button>
+</form>
+<p role="status" id="message">Preencha um ou ambos os códigos exatos ou deixe em branco para consultar todos os materiais autorizados.</p>
+</section>
+<section>
+<div class="row"><strong id="count">Materiais</strong>
+<div><button class="alt" id="prev" disabled>Anterior</button> <button class="alt" id="next" disabled>Próxima</button></div></div>
+<div class="scroll"><table><thead><tr><th>Forms</th><th>SAP</th><th>Descrição</th><th>Unidade</th><th>Processo</th><th>Qtd.</th><th>Status</th><th>NF</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+<details id="details"><summary>Resposta JSON da página exibida</summary><pre id="json"></pre></details>
+</main>
+<script>
+(() => {
+  'use strict';
+  const base = 'https://controle-notas-sap.vercel.app/api/v1/pecas';
+  const el = id => document.getElementById(id);
+  const labels = {a_pedir:'A pedir',pedido:'Pedido',nota_recebida:'Nota recebida',concluido:'Concluído',cancelado:'Cancelado'};
+  let token = '', pages = [], index = 0, running, timer, retryAt = 0, nextRequest = 0, failures = 0;
+  let filters = new URLSearchParams();
+
+  function status(title, message, kind = '') {
+    el('state').textContent = title;
+    el('state').className = kind;
+    el('message').textContent = message;
+  }
+
+  function render() {
+    const result = pages[index];
+    el('rows').replaceChildren();
+    el('prev').disabled = index === 0;
+    el('next').disabled = index + 1 >= pages.length;
+    el('count').textContent = result
+      ? result.pagination.total + ' material(is) · Página ' + (index + 1) + ' de ' + pages.length
+      : 'Materiais';
+    for (const m of result?.data ?? []) {
+      const tr = el('rows').insertRow();
+      for (const value of [m.codigo_forms, m.codigo_sap, m.descricao, m.unidade?.nome,
+        m.processo, m.quantidade, labels[m.status] ?? m.status, m.nota_fiscal?.numero]) {
+        tr.insertCell().textContent = value ?? '—';
+      }
+    }
+    el('json').textContent = result && el('details').open ? JSON.stringify(result,null,2) : '';
+  }
+
+  function controls() {
+    el('connect').disabled = el('secret').disabled = !!token;
+    el('disconnect').disabled = !token;
+    el('refresh').disabled = !token || !!running;
+    el('forms').disabled = el('sap').disabled = !!running;
+  }
+
+  function disconnect() {
+    clearTimeout(timer);
+    running?.abort();
+    running = null;
+    token = el('secret').value = '';
+    pages = [];
+    index = failures = 0;
+    render();
+    controls();
+    status('Desconectado','Conecte para consultar.');
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    const seconds = Number(el('interval').value);
+    if (token && seconds && !running) {
+      const delay = Math.max(seconds * 1000 * 2 ** Math.min(failures, 3), retryAt - Date.now());
+      timer = setTimeout(() => update(false), delay);
+    }
+  }
+
+  async function update(manual) {
+    if (running || !token) return;
+    if (Date.now() < retryAt) {
+      status('Aguarde','Próxima consulta a partir de ' + new Date(retryAt).toLocaleTimeString('pt-BR'));
+      schedule();
+      return;
+    }
+    clearTimeout(timer);
+    if (manual) {
+      filters = new URLSearchParams();
+      for (const field of ['forms','sap']) {
+        const value = el(field).value.trim();
+        if (value) filters.set('codigo_' + field,value);
+      }
+      index = 0;
+    }
+    pages = [];
+    render();
+    const controller = new AbortController();
+    running = controller;
+    controls();
+    const results = [], ids = new Set();
+    try {
+      for (let page = 1; ; page++) {
+        status('Consultando','Buscando página ' + page + '…');
+        // Espaça as leituras inclusive em consultas com muitas páginas.
+        const wait = nextRequest - Date.now();
+        if (wait > 0) await new Promise(resolve => setTimeout(resolve,wait));
+        if (controller.signal.aborted) return;
+        nextRequest = Date.now() + 1100;
+        const url = new URL(base);
+        url.search = filters;
+        url.searchParams.set('page',page);
+        url.searchParams.set('limit',100);
+        const response = await fetch(url, {
+          headers:{Authorization:'Bearer ' + token}, credentials:'omit', cache:'no-store',
+          redirect:'error', signal:AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])
+        });
+        if (controller.signal.aborted) return;
+        if (response.status === 429) {
+          const seconds = Number(response.headers.get('Retry-After'));
+          retryAt = Date.now() + 1000 * Math.max(60,seconds || 0);
+          throw new Error('Limite de consultas. Aguarde até ' + new Date(retryAt).toLocaleTimeString('pt-BR') + '.');
+        }
+        if (!response.ok) {
+          const errors = {400:'Confira os filtros.',401:'Token ausente ou inválido. Conecte novamente.',
+            403:'Acesso negado. Confira as permissões.',404:'Endpoint não encontrado.',405:'Método recusado.'};
+          if (response.status === 401 || response.status === 403) disconnect();
+          else if (response.status < 500) el('interval').value = '0';
+          status('Erro ' + response.status,errors[response.status] || 'Serviço indisponível. Tente novamente mais tarde.','error');
+          failures++;
+          return;
+        }
+        const result = await response.json();
+        if (controller.signal.aborted) return;
+        const p = result.pagination;
+        if (!result.success || !Array.isArray(result.data) || p?.page !== page || p.limit !== 100 ||
+            !Number.isSafeInteger(p.total) || p.total < 0) throw new Error('Resposta inválida da API.');
+        if (p.total > 1000000) {
+          el('interval').value = '0';
+          throw new Error('A consulta excede 10.000 páginas. Refine os filtros.');
+        }
+        for (const item of result.data) ids.add(item.id);
+        if ((page > 1 && p.total !== results[0].pagination.total) || ids.size !== Math.min(page * p.limit,p.total)) {
+          throw new Error('A lista mudou durante a leitura. Repita a consulta.');
+        }
+        results.push(result);
+        if (ids.size === p.total) break;
+      }
+      pages = results;
+      index = Math.min(index,pages.length-1);
+      failures = 0;
+      render();
+      status('Conectado',(ids.size ? 'Consulta completa' : 'Nenhum material encontrado') +
+        ' às ' + new Date().toLocaleTimeString('pt-BR') + '. Use Atualizar para aplicar novos filtros.','ok');
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      failures++;
+      const message = error.name === 'TimeoutError' ? 'Tempo de resposta excedido.' :
+        error instanceof TypeError ? 'Falha de rede. Verifique a conexão e se a API aceita a origem deste arquivo.' : error.message;
+      status('Falha na consulta',message,'error');
+    } finally {
+      if (running === controller) {
+        running = null;
+        controls();
+        schedule();
+      }
+    }
+  }
+
+  el('login').onsubmit = event => {
+    event.preventDefault();
+    if (token) return;
+    const value = el('secret').value.trim();
+    el('secret').value = '';
+    if (!/^[A-Za-z0-9_-]{43,128}$/.test(value)) {
+      status('Desconectado','Confira o token e cole somente o valor, sem Bearer.','error');
+      return;
+    }
+    token = value;
+    controls();
+    update(true);
+  };
+  el('search').onsubmit = event => { event.preventDefault(); update(true); };
+  el('disconnect').onclick = disconnect;
+  el('interval').onchange = schedule;
+  el('details').ontoggle = render;
+  el('prev').onclick = () => { if (index > 0) { index--; render(); } };
+  el('next').onclick = () => { if (index + 1 < pages.length) { index++; render(); } };
+  window.addEventListener('pagehide',disconnect);
+})();
+</script>
+</body>
+</html>

@@ -1,6 +1,16 @@
 # NotaFlow | Implantação controlada e reversão
 
-## Diagnóstico
+## Atualização com a API e os blocos já configurados
+
+Publique por commit e push na branch de produção. A Vercel publica o aplicativo, as funções, a documentação e o HTML. Esta entrega não exige SQL, novo serviço, segredo, regra de rede ou alteração de certificado.
+
+Ao entrar ou atualizar dados, a sessão de administrador usa a leitura completa para identificar grupos sem pendências. O app repete a verificação antes de chamar a RPC existente `nf_close_block` por UUID. Em blocos parciais, altera apenas block_id e position de materiais fora do fluxo pendente. As operações acionam os carimbos e a auditoria habituais. Leituras externas e perfis viewer não fazem manutenção. A limpeza é retomada em nova atualização após falha ou interrupção.
+
+A gravação da NF, a verificação e o encerramento são chamadas separadas. A RPC encerra cada grupo em transação, mas não testa a pendência internamente. Uma alteração simultânea no intervalo pode deixar um item sem bloco. Prefira o primeiro acesso administrativo em horário de pouca movimentação. Verifique o histórico, os totais e os vínculos. Não crie documentos de teste em produção. Reverter o código não recria agrupamentos encerrados.
+
+Confira /api/docs e /api/consulta.html e faça uma leitura com o token autorizado. As seções sobre instalação de banco e migração abaixo se aplicam apenas a versões anteriores ou instalações novas.
+
+## Diagnóstico da versão anterior
 
 O cartão anterior usava a lista completa do bloco para contar e somar. Já o corpo removia notas recebidas e concluídos antes de filtrar. Em um grupo com 3 vínculos e 1 faturado, apareciam 2 linhas e a indicação de 3/4. A visibilidade do cartão também era decidida por materiais que não seriam exibidos. O sufixo fixo reforçava a impressão de capacidade obrigatória. O código anterior já comparava o UUID e usava esse identificador nas chaves React.
 
@@ -11,12 +21,12 @@ Não foi possível identificar o gatilho efetivamente instalado nem a origem de 
 ## Regras da entrega
 
 - A grade usa a lista completa em ordem de posição, criação e UUID. Só recebe índice o bloco com pelo menos um rascunho ou pedido sem vínculo fiscal. A aplicação formata 001, 002 e assim por diante e mantém o nome original para edição. O prefixo automático legado aparece substituído pelo número visual apenas na apresentação. A pesquisa e os filtros vêm depois.
-- Os cartões separam pendências, resultados visíveis e total de todos os vínculos quando forem diferentes. O valor de cada linha usa a quantidade com três casas e o preço com duas, arredondando ao centavo antes da soma. Os subtotais usam os mesmos lançamentos exibidos ou indicados. Dois registros distintos do mesmo SAP contam separadamente. A mesma identidade repetida não é somada duas vezes.
-- O cadastro manual admite grupos mistos de qualquer tamanho. A sugestão automática continua formando lotes de até quatro por site, processo e etapa. Só considera os itens novos elegíveis ou os da ação explícita “Organizar sem bloco”. Um bloco vazio continua disponível como destino. Para encerrar explicitamente um bloco que saiu da grade, use o controle recolhido de gerenciamento. A saída da grade por si só não grava nem exclui nada.
+- Os cartões mostram o total pendente e, ao filtrar, o subtotal visível. O cálculo considera UUIDs distintos e arredonda cada linha ao centavo.
+- Selecione materiais pendentes antes de criar um bloco manual de qualquer tamanho. Só os ativos são destinos. A sugestão automática considera até quatro por site, processo e etapa, sem limitar notas.
 - A seleção de NF por cartão respeita o UUID e os itens solicitados selecionados ou visíveis. Trocar de bloco substitui a seleção no modo simples. “Combinar blocos” mantém a seleção deliberadamente e permite selecionar mais. Na edição a combinação já vem ativa. A chave fiscal é texto e não é truncada. A RPC valida versões, inclui ou edita uma NF pelo UUID e grava todos os vínculos em uma transação. Cada material admite uma única nota. Números de NF iguais podem ter UUIDs diferentes.
-- Itens faturados permanecem nas telas de consulta fiscal. O encerramento explícito chama `nf_close_block`, que desvincula apenas os materiais daquele UUID, preserva status e vínculos fiscais e remove o agrupamento. A seção de histórico e as três abas da planilha continuam disponíveis.
+- Itens faturados permanecem nas consultas fiscais e saem dos blocos. As três abas do Excel continuam disponíveis.
 
-## Sequência para o banco existente
+## Sequência histórica para bancos sem a evolução operacional
 
 1. Obtenha autorização antes de qualquer modificação em produção. Siga o [roteiro de backup manual para Windows](BACKUP-WINDOWS.md) e confira as definições atuais, permissões, políticas e gatilhos. Prepare uma janela sem concorrência para comparar os totais. Trabalhe primeiro em um Supabase de homologação sem registros reais.
 2. Rode [DIAGNOSTICO.sql](../supabase/DIAGNOSTICO.sql) em modo de leitura no projeto correto. Arquive as saídas com acesso restrito. Confira FKs, chaves, políticas, índices e funções. A associativa deve ter PK composta `(invoice_id,material_id)`, unicidade de `material_id` e nenhum requisito de coluna `id`. Confira especialmente os gatilhos de status e carimbo, `nf_is_admin`, `nf_guard_linked_status`, as três colunas de agrupamento em `nf_blocks` e possíveis gatilhos personalizados de capacidade. Compare com [BANCO.sql](../supabase/BANCO.sql). Resolva diferenças de schema e privilégios antes de aplicar. O SQL não tenta corrigir dados legados.

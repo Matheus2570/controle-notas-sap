@@ -8,7 +8,7 @@
 main{max-width:960px;margin:auto;padding:clamp(18px,5vw,52px) 18px}
 h1{font-size:clamp(29px,5vw,45px);line-height:1.2;margin:14px 0;letter-spacing:-.045em}
 h2{margin:28px 0 12px}small{letter-spacing:.14em;font-weight:700;color:#305ac1}
-a{color:#244fb8}p{max-width:76ch;color:#44546d}nav{display:flex;gap:16px;flex-wrap:wrap}
+a{color:#244fb8}p{max-width:76ch;color:#44546d;overflow-wrap:anywhere}nav{display:flex;gap:16px;flex-wrap:wrap}
 details{margin:10px 0;border:1px solid #d5dfef;border-radius:12px;background:white;padding:16px;overflow-wrap:anywhere}
 summary{cursor:pointer;font-weight:650;color:#203e72}summary code{margin-right:12px}
 pre{background:#17283f;color:#f2f6ff;padding:18px;overflow:auto;border-radius:10px;font-size:14px}
@@ -18,13 +18,35 @@ dt{font-weight:650;margin-top:8px}dd{margin-left:0;color:#415570}
 <body><main>
 <small>NOTAFLOW · REST V1</small><h1>Consulta de peças</h1>
 <nav><a href="#rotas">Rotas</a><a href="#dados">Campos</a><a href="#erros">Erros</a><a href="/api/openapi.yaml" download>Baixar OpenAPI 3.1</a></nav>
-<p>O backend autorizado envia <code>Authorization: Bearer &lt;token&gt;</code>. Mantenha a credencial no servidor.
-Cada GET lê o banco atual. O sistema externo decide quando consultar.</p>
+<p>Base de produção <code>https://controle-notas-sap.vercel.app/api/v1</code> · Contrato 1.0.0. Cada GET autenticado lê o banco atual.</p>
+<h2>Usar no navegador</h2>
+<nav><a href="/api/consulta.html">Abrir consulta</a><a href="/api/consulta.html" download="NotaFlow-Consulta.html">Baixar HTML</a>
+<a href="/api/integracao.txt">Guia de integração</a><a href="/api/copilot.txt">Prompt para o Copilot</a></nav>
+<p>Abra o arquivo com dois cliques e cole o token de leitura recebido em privado. Clique em Conectar.
+Use somente HTML de confiança. Não envie a credencial ao Copilot. O exemplo retém o token apenas na memória da aba até desconectar ou fechar.</p>
+<p>As três rotas exigem <code>Authorization: Bearer &lt;token&gt;</code>. Para arquivos locais, use apenas esse cabeçalho e omita cookies.
+O navegador envia OPTIONS automaticamente. A origem <code>null</code> também pode vir de outros documentos. Sites externos continuam sujeitos à lista de origens permitidas.</p>
+<details><summary>JavaScript para consultar uma página</summary>
+<pre>async function buscar(token, filtros = {}, page = 1) {
+  const url = new URL('https://controle-notas-sap.vercel.app/api/v1/pecas');
+  url.search = new URLSearchParams({...filtros, page, limit: 100});
+  const r = await fetch(url, {
+    headers: {Authorization: 'Bearer ' + token},
+    credentials: 'omit', cache: 'no-store', redirect: 'error',
+    signal: AbortSignal.timeout(20000)
+  });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}</pre>
+<p>O <a href="/api/integracao.txt">guia</a> inclui a função para ler todas as páginas. O <a href="/api/consulta.html" download>HTML completo</a> inclui atualização automática e tratamento de erros.</p></details>
+<p>Combine filtros sem valores vazios. Comece em page=1, avance uma página por vez e reúna data até pagination.total, usando o UUID para identificar duplicatas. Se a lista mudar, reinicie o ciclo.
+Agende a próxima consulta após o término da anterior, por exemplo em 60 segundos. Cada página consome uma requisição. Em 429 respeite Retry-After. Em 401 ou 403 interrompa as consultas e verifique o acesso.</p>
 <pre>GET /api/v1/pecas?codigo_sap=00077&amp;processo=3d&amp;page=1&amp;limit=50</pre>
 <h2 id="rotas">Rotas de leitura</h2>
 <section id="paths"></section>
 <h2 id="dados">Campos do lançamento</h2>
 <p>O SAP pode se repetir. Diferencie os lançamentos pelo UUID. NF recebida não comprova envio. Chave fiscal e valores dependem das permissões. Campos indisponíveis usam <code>null</code>.</p>
+<p>Preserve zeros em códigos, números e chaves. Uma pendência tem <code>nota_fiscal</code> nula e status <code>a_pedir</code> (rascunho) ou <code>pedido</code> (solicitado no SAP). Outros estados são <code>nota_recebida</code>, <code>concluido</code> e <code>cancelado</code>.</p>
 <section id="fields"></section>
 <h2 id="erros">Respostas de erro</h2>
 <dl id="errors"></dl>

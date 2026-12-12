@@ -31,6 +31,14 @@ test('documentação navegável e consulta segura pelo proxy, com múltiplos res
     await expect(page.locator('#paths summary')).toHaveCount(3);
     await expect(page.locator('#fields')).toContainText('nota_fiscal');
     await expect(page.locator('#errors')).toContainText('401');
+    const downloaded=page.waitForEvent('download');
+    await page.getByRole('link',{name:'Baixar HTML'}).click();
+    expect((await downloaded).suggestedFilename()).toBe('NotaFlow-Consulta.html');
+    for(const path of ['/api/copilot.txt','/api/integracao.txt']){
+      const guide=await page.request.get('http://127.0.0.1:'+port(local)+path);
+      expect(guide.ok()).toBe(true);
+      expect(await guide.text()).toContain('https://controle-notas-sap.vercel.app/api/v1');
+    }
     await new Promise((resolve,reject)=>proxy.once('error',reject).listen(3100,'127.0.0.1',resolve));
     const origin='http://127.0.0.1:3100';
     expect((await fetch(origin+'/integracao/pecas')).status).toBe(401);

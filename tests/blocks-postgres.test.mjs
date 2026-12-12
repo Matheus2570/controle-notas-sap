@@ -2,6 +2,7 @@ import {test,before,beforeEach,afterEach,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
+import {reconcileCloudBlocks} from '../src/blocks.js';
 
 // PostgreSQL real em WebAssembly, somente em memória. Não acessa o Supabase.
 const banco=readFileSync(new URL('../supabase/BANCO.sql',import.meta.url),'utf8').replaceAll('\r\n','\n');
@@ -20,6 +21,36 @@ async function insert(items){
 }
 const materials=()=>rows('SELECT * FROM public.nf_materials ORDER BY sap_code');
 const blocks=()=>rows('SELECT * FROM public.nf_blocks ORDER BY position,created_at,id');
+const snapshot=async()=>({blocks:await blocks(),materials:await materials(),
+  invoice_materials:await rows('select * from public.nf_invoice_materials order by material_id')});
+
+// Adaptador de teste para executar os mesmos filtros e a RPC na base isolada.
+const client={
+  from(table){
+    assert.equal(table,'nf_materials');
+    const filters={};
+    return {
+      select(fields){assert.equal(fields,'id');return this;},
+      update(values){assert.deepEqual(values,{block_id:null,position:0});return this;},
+      eq(k,v){filters[k]=v;return this;},
+      in(k,v){filters[k]=v;return this;},
+      async limit(n){
+        assert.equal(n,1);
+        return {data:await rows('select id from nf_materials where block_id=$1 and status=any($2) limit 1',[filters.block_id,filters.status])};
+      },
+      async not(...args){
+        assert.deepEqual(args,['block_id','is',null]);
+        await db.query('update nf_materials set block_id=null,position=0 where id=any($1) and status=any($2) and block_id is not null',[filters.id,filters.status]);
+        return {};
+      }
+    };
+  },
+  async rpc(name,args){
+    assert.equal(name,'nf_close_block');
+    await db.query('select public.nf_close_block($1)',[args.p_block_id]);
+    return {};
+  }
+};
 async function expectFailure(sql,params,pattern){
   await db.exec('SAVEPOINT expected_failure');
   try{await assert.rejects(()=>db.query(sql,params),pattern);}
@@ -156,7 +187,8 @@ for(const n of [1,4,9,20,61])test(`PostgreSQL: NF com ${n} materiais e número r
   const linkIds=async()=>(await rows('select material_id from public.nf_invoice_materials where invoice_id=$1',[id])).map(m=>m.material_id).sort();
   assert.deepEqual(await linkIds(),ids.toSorted());
   await db.query("select public.nf_save_invoice($1,'00001',$2,current_date,'editada',$3)",[id,key,ids]);
-  for(const block of await blocks())await db.query('select public.nf_close_block($1)',[block.id]);
+  await reconcileCloudBlocks(await snapshot(),client);
+  assert.equal((await blocks()).length,0);
   assert.deepEqual(await linkIds(),ids.toSorted());
   const raw={materials:await materials(),blocks:await blocks(),sites:await rows('select * from public.nf_sites'),invoices:await rows('select * from public.nf_invoices'),invoice_materials:await rows('select * from public.nf_invoice_materials')};
   assert.equal(raw.invoices.length,2);assert.ok(raw.materials.every(m=>m.status==='nota_recebida'&&!m.block_id));
@@ -207,4 +239,41 @@ test('PostgreSQL: movimentação e status rejeitam versões obsoletas antes de a
   assert.ok((await materials()).every(m=>m.status==='solicitado'&&!m.block_id));
   await db.query("SELECT set_config('request.jwt.claim.sub',$1,false)",[viewerId]);
   await expectFailure(status,[ids,JSON.stringify(versions)],/permissão/);
+});
+
+test('limpeza de 43 blocos antigos, nota parcial, nova inclusão, desfazer NF e repetição',async()=>{
+  await db.exec("insert into nf_blocks(name) select 'Antigo '||i from generate_series(1,42) i");
+  const a=material('cnc',{status:'solicitado'}), b=material('cnc',{status:'solicitado'}), c=material('3d',{status:'solicitado'});
+  await insert([a,b,c]);
+  const [{id}]=await rows("select nf_save_invoice(null,'0007','',current_date,'',$1) id",[[a.id,c.id]]);
+  const before=await snapshot(), invoices=await rows('select * from nf_invoices');
+  assert.equal(before.blocks.length,44);
+  assert.equal(await reconcileCloudBlocks(before,client),true);
+  const after=await snapshot();
+  assert.equal(after.blocks.length,1);
+  assert.deepEqual(after.invoice_materials,before.invoice_materials);
+  assert.deepEqual(await rows('select * from nf_invoices'),invoices);
+  const stable=({block_id,position,updated_at,...fields})=>fields;
+  assert.deepEqual(after.materials.map(stable),before.materials.map(stable));
+  assert.equal(after.materials.find(m=>m.id===b.id).block_id,after.blocks[0].id);
+  assert.ok(after.materials.filter(m=>m.id!==b.id).every(m=>!m.block_id));
+  assert.equal(await reconcileCloudBlocks(after,client),false);
+  await insert([material('3d',{status:'solicitado'})]);
+  await db.query('select nf_autogroup_materials()');
+  assert.ok((await materials()).filter(m=>[a.id,c.id].includes(m.id)).every(m=>!m.block_id));
+  await db.query('delete from nf_invoices where id=$1',[id]);
+  await insert([material('cnc',{status:'solicitado'})]);
+  const returned=(await materials()).filter(m=>[a.id,c.id].includes(m.id));
+  assert.equal(returned.length,2);
+  assert.ok(returned.every(m=>m.status==='solicitado'&&!m.block_id));
+});
+
+test('a limpeza revalida um bloco que ganhou pendência e não fecha se falhar a leitura',async()=>{
+  const [{id}]=await rows("insert into nf_blocks(name) values ('Manual') returning id");
+  const stale=await snapshot();
+  await insert([material('cnc',{block_id:id})]);
+  await reconcileCloudBlocks(stale,client);
+  assert.equal((await materials())[0].block_id,id);
+  await assert.rejects(()=>reconcileCloudBlocks(stale,{...client,from(){throw new Error('Sem conexão');}}),/Sem conexão/);
+  assert.equal((await blocks()).length,1);
 });

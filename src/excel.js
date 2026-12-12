@@ -1,4 +1,4 @@
-import {STATUS_NAMES,PROCESS_NAMES,itemTotal,materialTotal as total,uniqueMaterials,matches,sortMaterials} from './domain.js';
+import {STATUS_NAMES,PROCESS_NAMES,itemTotal,materialTotal as total,uniqueMaterials,matches,sortMaterials,isPending} from './domain.js';
 
 const navy='17263F',blue='335FEA',pale='EFF4FC';
 const text=value=>value==null?'':String(value);
@@ -11,7 +11,8 @@ export function reportData(raw,{filtered=false,filters={},sort='recent',invoiceS
   if(invoiceSearch){const query=invoiceSearch.toLocaleLowerCase('pt-BR');for(const nf of invoices.values())if([nf.number,nf.access_key].some(v=>text(v).toLocaleLowerCase('pt-BR').includes(query)))searchInvoices.add(nf.id);for(const m of raw.materials)if([m.sap_code,m.forms_code,m.description].some(v=>text(v).toLocaleLowerCase('pt-BR').includes(query)))searchInvoices.add(links.get(m.id)?.invoice_id);}
   let materials=uniqueMaterials(raw.materials).map(m=>{
     const link=links.get(m.id),nf=invoices.get(link?.invoice_id),site=sites.get(m.site_id);
-    return {...m,site_name:site?.name||'',block_name:blocks.get(m.block_id)?.name||'',invoice_id:nf?.id||null,invoice_number:nf?.number||'',site,invoice:nf,link};
+    const block = !link && isPending(m) ? blocks.get(m.block_id) : null;
+    return {...m,block_id:block?.id ?? null,site_name:site?.name||'',block_name:block?.name||'',invoice_id:nf?.id||null,invoice_number:nf?.number||'',site,invoice:nf,link};
   });
   if(filtered)materials=materials.filter(m=>matches(m,filters,raw.sites)&&(!invoiceSearch||Boolean(m.invoice_id)&&searchInvoices.has(m.invoice_id)));
   materials=sortMaterials(materials,sort);
