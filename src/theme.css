@@ -61,6 +61,14 @@ input:focus,select:focus,textarea:focus,.search-field:focus-within {border-color
 .brand span {color:#b3c1d8;font-size:.71rem;letter-spacing:.01em;font-weight:500;margin-top:4px}
 .brand-mark {width:37px}
 .brand-mark svg {width:100%;height:auto}
+.sidebar-team-logo {
+  display:block;
+  flex-shrink:0;
+  width:calc(100% - 32px);
+  height:auto;
+  margin:12px auto 0;
+  border-radius:8px;
+}
 .nav-label {margin:30px 25px 14px;font-size:.64rem;color:#92a6c6}
 .sidebar nav {padding:0 14px;gap:6px}
 .nav-item {font-size:.84rem;min-height:44px;height:auto;padding:12px 14px;color:#b9c8df;font-weight:550}
@@ -87,7 +95,7 @@ input:focus,select:focus,textarea:focus,.search-field:focus-within {border-color
 .top-actions .icon-button:hover,.collapse-button:hover {background:var(--tint)}
 @media(min-width:761px) {
   .rail-only .sidebar {width:76px;flex-basis:76px}
-  .rail-only .sidebar :is(.brand>div:nth-child(2),.nav-label,.nav-item span,.tower,.sidebar-user>div:nth-child(2),.status-cloud) {display:none}
+  .rail-only .sidebar :is(.brand>div:nth-child(2),.sidebar-team-logo,.nav-label,.nav-item span,.tower,.sidebar-user>div:nth-child(2),.status-cloud) {display:none}
   .rail-only .sidebar-bottom {margin-top:auto;padding:14px 6px}
   .rail-only .sidebar-user {flex-direction:column;border:none;background:none}
   .rail-only nav {margin-top:24px}
