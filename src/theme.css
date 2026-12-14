@@ -67,7 +67,10 @@ input:focus,select:focus,textarea:focus,.search-field:focus-within {border-color
   width:calc(100% - 32px);
   height:auto;
   margin:12px auto 0;
-  border-radius:8px;
+  filter:brightness(1.6);
+}
+:root[data-theme=dark] .sidebar-team-logo {
+  filter:brightness(1.8);
 }
 .nav-label {margin:30px 25px 14px;font-size:.64rem;color:#92a6c6}
 .sidebar nav {padding:0 14px;gap:6px}
