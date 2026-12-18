@@ -349,3 +349,64 @@ input:focus,select:focus,textarea:focus,.search-field:focus-within {border-color
   .span-2 {grid-column:span 1}
   .batch-preview>div {grid-template-columns:1fr 1fr;overflow-wrap:anywhere}
 }
+
+/* A solicitação não informa percentual. A faixa acompanha o estado real do botão. */
+.btn[aria-busy=true] {
+  position:relative;
+  overflow:hidden;
+  opacity:.88;
+  cursor:progress;
+}
+.btn[aria-busy=true]::after {
+  content:"";
+  position:absolute;
+  inset:auto 0 0;
+  height:3px;
+  background:currentColor;
+  pointer-events:none;
+}
+.top-actions .icon-button[aria-busy=true] {color:var(--link)}
+@media (prefers-reduced-motion:no-preference) {
+  .btn, .icon-button, .quick-item {
+    transition:background-color .15s, border-color .15s, color .15s,
+      transform .15s, scale .28s cubic-bezier(.2,1.8,.4,1);
+  }
+  :is(.btn,.icon-button,.quick-item):enabled:active {
+    scale:.965;
+    transition-duration:70ms;
+  }
+  .btn[aria-busy=true]::after {
+    width:42%;
+    border-radius:3px;
+    animation:pending-action 1.1s ease-in-out infinite alternate;
+  }
+  .top-actions .icon-button[aria-busy=true] svg {animation:refresh-icon .9s linear infinite}
+  .search-field {transition:border-color .18s, box-shadow .18s}
+  .search-field>svg {transition:color .18s, transform .22s cubic-bezier(.2,1.6,.4,1)}
+  .search-field:focus-within>svg {color:var(--link);transform:scale(1.14) rotate(-10deg)}
+  .nav-item.active .nav-active {animation:nav-enter .24s ease-out}
+  .content>.page-heading, .stats-grid>.stat-card {animation:reveal-section .23s ease-out backwards}
+  .stats-grid>.stat-card:nth-child(2) {animation-delay:35ms}
+  .stats-grid>.stat-card:nth-child(3) {animation-delay:70ms}
+  .stats-grid>.stat-card:nth-child(4) {animation-delay:105ms}
+  .modal-backdrop {animation:fade-overlay .14s ease-out}
+  .modal {animation:open-dialog .21s cubic-bezier(.16,1,.3,1)}
+  .toast {animation:show-notice .32s cubic-bezier(.2,1.45,.35,1)}
+  .toast:not(.toast-error)>div>svg {animation:confirm-notice .3s .08s ease-out backwards}
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  .quick-item .quick-icon {transition:transform .2s ease-out}
+  .quick-item:hover .quick-icon {transform:translateX(2px) rotate(-5deg)}
+}
+@media (prefers-reduced-motion:reduce) {
+  .btn, .quick-item, .sidebar, .nav-item {transition:none}
+  .btn:hover:not(:disabled) {transform:none}
+}
+@keyframes pending-action {from {transform:translateX(0)} to {transform:translateX(138%)}}
+@keyframes refresh-icon {to {transform:rotate(360deg)}}
+@keyframes nav-enter {from {opacity:0;transform:translateX(-14px) scale(.5)}}
+@keyframes reveal-section {from {opacity:.5;translate:0 5px}}
+@keyframes fade-overlay {from {opacity:0}}
+@keyframes open-dialog {from {transform:translateY(10px) scale(.985)}}
+@keyframes show-notice {from {opacity:0;translate:0 16px}}
+@keyframes confirm-notice {from {opacity:0;scale:.55}}
