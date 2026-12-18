@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Snowflake} from 'lucide-react';
+import {holiday} from './holiday.js';
+import {Snowflake, Gift, Bell, BellOff, ChevronDown} from 'lucide-react';
 import './christmas.css';
 import chaletUrl from './chale-natal.webp';
 
@@ -7,24 +8,59 @@ const preference = 'notaflow-natal';
 const colors = ['#ffc957', '#ff5263', '#58efbb', '#92d9ff'];
 
 export function useChristmas() {
-  const december = new Date().getMonth() === 11;
+  const [bells, setBells] = useState(false);
+  const [today, setToday] = useState(() => holiday(new Date()));
+  const [snow, setSnow] = useState(() => {
+    try { return ['0','1','2','3'].find(n => n === localStorage.getItem('nf-neve')) ?? '1'; }
+    catch { return '1'; }
+  });
+  function changeSnow(value) {
+    setSnow(value);
+    try { localStorage.setItem('nf-neve', value); }
+    catch { /* Session only. */ }
+  }
+  useEffect(() => {
+    let timer;
+    function update() {
+      clearTimeout(timer);
+      const now = new Date();
+      const next = holiday(now);
+      setToday(previous => previous?.key === next?.key ? previous : next);
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()+1);
+      timer = setTimeout(update, midnight - now);
+    }
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, []);
   const [enabled, setEnabled] = useState(() => {
     try { return localStorage.getItem(preference) !== 'off'; }
     catch { return true; }
   });
   function toggle() {
     setEnabled(!enabled);
+    setBells(false);
     try { localStorage.setItem(preference, enabled ? 'off' : 'on'); }
     catch { /* A escolha continua válida na sessão. */ }
   }
-  const label = enabled ? 'Desativar decoração de Natal' : 'Ativar decoração de Natal';
-  const button = december && (
+  const season = today?.newYear ? 'Ano-Novo' : 'Natal';
+  const label = (enabled ? 'Desativar' : 'Ativar') + ' decoração de ' + season;
+  const button = today && (
     <button type="button" className="icon-button christmas-toggle" title={label}
       aria-label={label} aria-pressed={enabled} onClick={toggle}>
       <Snowflake size={18}/>
     </button>
   );
-  return {active: december && enabled, button};
+  const active = Boolean(today && enabled);
+  const snowfall = active && snow !== '0' && (
+    <div aria-hidden="true" className="holiday-snow" data-snow={snow}>
+      <i/>{snow !== '1' && <i/>}{snow === '3' && <i/>}
+    </div>
+  );
+  return {active, button, snowfall, today, snow, changeSnow, bells, setBells};
 }
 
 export function Lights() {
@@ -237,7 +273,80 @@ function fly(ctx, x, y, time) {
   ctx.restore();
 }
 
-export function ChristmasScene() {
+function sleigh(ctx, x, y, time) {
+  ctx.save();
+  ctx.translate(x - 53, y + 4*Math.sin(time*2));
+  ctx.strokeStyle = '#ffe09c';
+  ctx.lineWidth = 1.25;
+  ctx.stroke(new Path2D('M12 1 Q24 9 43 1 M-18 11 L13 11 Q22 11 19 6 M-10 6 L-8 11 M8 6 L6 11'));
+  ctx.fillStyle = '#ae2439';
+  ctx.fill(new Path2D('M-17 -2 Q-14 -19 -4 -9 L2 1 Z'));
+  dot(ctx, 3,-6,5,'#ffce9d');
+  dot(ctx, 5,-3,4,'#fff8de');
+  ctx.fillStyle = '#ec3444';
+  ctx.fill(new Path2D('M-3 -9 Q-3 -17 -10 -13 Q-2 -21 9 -9 Z M-19 -5 Q0 3 16 -2 L11 7 H-12 Z'));
+  dot(ctx,-10,-13,2,'#fff');
+  ctx.stroke(new Path2D('M-19 -5 Q0 3 16 -2 M-12 7 H11'));
+  ctx.restore();
+}
+
+function skyEffects(ctx, width, height, time, newYear) {
+  const progress = (time + 1) % 9;
+  if (progress < 1.6) {
+    const x = width * (.88 - progress*.36);
+    const y = (width < 600 ? 74 : 3) + progress*25;
+    for (let i=0; i<28; i++) {
+      dot(ctx,x+i*2,y-i*.4,1.6-i*.055,'#ffe7bf');
+    }
+    glow(ctx,x,y,10,'#ffdf96');
+  }
+  if (!newYear) return;
+  for (let burst=0; burst<3; burst++) {
+    const phase = (time/4 + burst/3 + .15) % 1;
+    if (phase > .72) continue;
+    const x = width * (width < 600 ? [.16,.51,.85] : [.48,.68,.89])[burst];
+    const y = height * (width < 600 ? .44 : [.25,.23,.3][burst]);
+    const radius = Math.min(62,width*.15) * Math.sqrt(phase*1.4);
+    ctx.globalAlpha = 1 - phase/.72;
+    for (let ray=0; ray<32; ray++) {
+      const angle = ray * Math.PI/16;
+      const length = radius * (ray%2 ? 1 : .68);
+      for (let tail=0; tail<4; tail++) {
+        const r = length * (1 - tail*.08);
+        dot(ctx,x+r*Math.cos(angle),y+r*Math.sin(angle)+phase*phase*42,1.5-tail*.35,
+          ['#ffdc77','#ff93ad','#87faff'][burst]);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+function ring() {
+  if (!window.AudioContext) return;
+  const audio = new AudioContext();
+  const start = audio.currentTime;
+  [784,988,1175,1568].forEach((frequency,index) => {
+    const note = audio.createOscillator();
+    const gain = audio.createGain();
+    const at = start + index*.16;
+    note.frequency.value = frequency;
+    gain.gain.setValueAtTime(0,at);
+    gain.gain.linearRampToValueAtTime(.06,at+.012);
+    gain.gain.exponentialRampToValueAtTime(.0001,at+1.3);
+    note.connect(gain).connect(audio.destination);
+    note.start(at);
+    note.stop(at+1.35);
+    if (index===3) note.onended = () => audio.close();
+  });
+}
+
+export function ChristmasScene({christmas}) {
+  const {today, snow, changeSnow, bells, setBells} = christmas;
+  const {newYear, year, message} = today;
+  const [lit, setLit] = useState(false);
+
+  const [opened, setOpened] = useState(false);
+  const treeButton = useRef(null);
   const canvas = useRef(null);
   useEffect(() => {
     const element = canvas.current;
@@ -256,19 +365,24 @@ export function ChristmasScene() {
         hearth(ctx, scene, time);
         snowman(ctx, scene, time);
       }
+      skyEffects(ctx,width,height,time,newYear);
+      if (lit) glow(ctx,scene.tree,scene.star+48,85,'#ffdb6b88');
       scene.bulbs.forEach(({x,y,color}, i) => {
         ctx.shadowColor = color;
-        ctx.shadowBlur = 9;
-        dot(ctx,x,y,1.6 + Math.sin(time*2.6+i)*.65,color);
+        ctx.shadowBlur = lit ? 18 : 9;
+        dot(ctx,x,y,(lit ? 2.6 : 1.6) + Math.sin(time*2.6+i)*.65,color);
+        if (lit) dot(ctx,x,y,1,'#fff6cb');
       });
       ctx.shadowBlur = 0;
-      const flight = (time/17 + .52) % 1;
-      const x = flight*(width+100)-50;
+      const flight = (time/20 + .55) % 1;
+      const x = flight*(width+180)-50;
       const y = (width < 600 ? 95 : 27) + 6*Math.sin(time*1.5);
       for (let i = 1; i <= 16; i++) {
-        dot(ctx,x-14-i*3,y+Math.sin(i+time)*3,1-i/18,'#ffe1a5');
+        dot(ctx,x-(newYear ? 14 : 71)-i*3,y+Math.sin(i+time)*3,1-i/18,'#ffe1a5');
       }
+      if (!newYear) sleigh(ctx,x,y,time);
       fly(ctx,x,y,time);
+      if (snow === '0') return;
       for (const flake of scene.snow) {
         const drift = 8*Math.sin(time*.8 + flake.y);
         dot(ctx,flake.x + drift,(flake.y + time*flake.size*11)%height,flake.size,'#eefaffb0');
@@ -286,6 +400,11 @@ export function ChristmasScene() {
       still.scale(scale,scale);
       ctx.scale(scale,scale);
       scene = winterScene(still,width,height,chalet);
+      scene.snow.length = Math.floor(scene.snow.length * Number(snow)/3);
+      const button = treeButton.current;
+      button.style.left = scene.tree + 'px';
+      button.style.top = scene.star - 10 + 'px';
+      button.style.height = scene.top + scene.artHeight - scene.star + 10 + 'px';
       last = -Infinity;
       draw(motion.matches ? 0 : performance.now());
     }
@@ -302,12 +421,37 @@ export function ChristmasScene() {
       motion.removeEventListener('change',reset);
       document.removeEventListener('visibilitychange',reset);
     };
-  }, []);
-  return <div className="christmas-scene">
-    <canvas ref={canvas} aria-hidden="true"/>
-    <div className="christmas-greeting">
-      <strong>Feliz Natal!</strong>
-      <span>Que bom ter você aqui.</span>
+  }, [lit, snow, newYear]);
+  return <section className="holiday-card" aria-label="Festas de fim de ano">
+    <div className="christmas-scene">
+      <canvas ref={canvas} aria-hidden="true"/>
+      <div className="christmas-greeting">
+        <strong>{newYear ? 'Feliz Ano-Novo!' : 'Feliz Natal!'}</strong>
+        <span>{newYear ? 'Que ' + year + ' traga bons encontros.' : 'Que bom ter você aqui.'}</span>
+      </div>
+      <button ref={treeButton} type="button" className="holiday-tree" aria-pressed={lit}
+        title="Iluminar a árvore" aria-label="Iluminar a árvore"
+        onClick={() => {setLit(!lit); if (bells && !lit) ring();}}/>
     </div>
-  </div>;
+    <div className="holiday-controls">
+      <button type="button" aria-expanded={opened} aria-controls="daily-note"
+        onClick={() => {setOpened(!opened); if (bells && !opened) ring();}}>
+        <Gift size={18}/> Presente do dia <ChevronDown size={14}/>
+      </button>
+      <label><span>Neve</span>
+        <select value={snow} onChange={event => changeSnow(event.target.value)}>
+          <option value="0">Sem neve</option>
+          <option value="1">Leve</option>
+          <option value="2">Média</option>
+          <option value="3">Intensa</option>
+        </select>
+      </label>
+      {window.AudioContext && <button type="button" aria-pressed={bells} aria-label="Sininhos"
+        title={bells ? 'Silenciar sininhos' : 'Ativar sininhos'}
+        onClick={() => {setBells(!bells); if (!bells) ring();}}>
+        {bells ? <Bell size={17}/> : <BellOff size={17}/>}
+      </button>}
+    </div>
+    <div id="daily-note" hidden={!opened} className="holiday-note">{message}</div>
+  </section>;
 }

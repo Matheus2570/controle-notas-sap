@@ -110,10 +110,10 @@
     radial-gradient(circle at 44px 55px,#fff9 1px,transparent 1.6px),
     radial-gradient(circle at 60px 20px,#ffe7af 1px,transparent 2px);
   background-size:97px 150px,67px 75px,153px 150px;
-  animation:winter-fall 12s linear infinite;
+
   pointer-events:none;
 }
-@keyframes winter-fall {to {transform:translateY(150px)}}
+
 @media(max-width:940px) {
   .winter-login .login-box {--postcard:49%}
 }
@@ -189,7 +189,100 @@
     margin:0 0 6px 8px;
   }
 }
-@media(prefers-reduced-motion:reduce), print {
-  .winter-postcard::after,
-  .content[data-winter] .page-heading::after {animation:none}
+@media(max-width:355px) {
+  .holiday-controls button:first-child svg:last-child {display:none}
+  .holiday-controls label span {position:absolute;clip-path:inset(50%)}
+}
+
+.holiday-card {
+  margin-bottom:22px;
+  border-radius:16px;
+  overflow:hidden;
+  background:#101839;
+  color:#fff3d8;
+  box-shadow:0 5px 16px #0b18321a;
+}
+.holiday-card .christmas-scene {margin:0;border-radius:0}
+.holiday-tree {
+  position:absolute;
+  background:transparent;
+  border:0;
+  border-radius:50%;
+  transform:translateX(-50%);
+  width:min(110px,30%);
+  pointer-events:auto;
+  cursor:pointer;
+}
+.holiday-tree:focus-visible {outline:2px dashed #ffe2a7;outline-offset:-4px}
+.holiday-tree:hover {background:radial-gradient(#ffde892e,transparent 70%)}
+.holiday-controls,.holiday-controls button,.holiday-controls label {
+  display:flex;
+  align-items:center;
+  gap:7px;
+  font-size:.86rem;
+}
+.holiday-controls {
+  border-top:1px solid #ffffff26;
+  padding:5px 12px;
+  flex-wrap:wrap;
+  background:linear-gradient(110deg,#182246,#242447);
+}
+.holiday-controls button,.holiday-controls select {
+  color:inherit;
+  font:inherit;
+  background:transparent;
+  width:auto;
+  min-height:36px;
+  height:auto;
+  border:0;
+  border-radius:9px;
+  padding:6px 9px;
+  cursor:pointer;
+}
+.holiday-controls select {background:#ffffff12;color-scheme:dark;font-size:1rem}
+.holiday-controls option {background:#182246;color:white}
+.holiday-controls button:first-child {margin-right:auto;color:#ffdf98;font-weight:600}
+.holiday-controls button:hover,.holiday-controls button[aria-pressed=true] {background:#ffffff1c}
+.holiday-controls [aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+.holiday-note {
+  padding:18px 7%;
+  text-align:center;
+  font:italic 1.14rem/1.5 Georgia,serif;
+  color:#58361e;
+  background:linear-gradient(100deg,#ffedc3,#fff9ee,#ffedc3);
+}
+.holiday-snow {
+  position:fixed;
+  inset:0;
+  overflow:hidden;
+  pointer-events:none;
+  z-index:21;
+  opacity:.65;
+}
+.holiday-snow i {
+  position:absolute;
+  inset:-360px -50px 0;
+  background-image:radial-gradient(circle at 30px 53px,#fff 1px,#8cb9d999 1.5px,transparent 2px),
+    radial-gradient(circle at 153px 222px,#fff 1.5px,#94badc99 2px,transparent 2.5px);
+  background-size:237px 360px;
+  animation:drift-snow 24s linear infinite;
+}
+.holiday-snow i:nth-child(2) {background-position:80px 120px;animation-duration:16s}
+.holiday-snow i:nth-child(3) {background-position:140px 230px;animation-duration:11s}
+@keyframes drift-snow {
+  0% {transform:translate(0,0)}
+  50% {transform:translate(28px,180px)}
+  100% {transform:translate(0,360px)}
+}
+@media(max-width:520px) {
+  .holiday-controls {padding:4px;gap:4px}
+  .holiday-controls button,.holiday-controls label {font-size:.76rem;gap:4px}
+  .holiday-controls button,.holiday-controls select {padding:5px}
+  .holiday-controls select {font-size:.8rem}
+}
+@media(prefers-reduced-motion:reduce) {
+  .holiday-snow {display:none}
+}
+@media print {
+  .holiday-card,.holiday-snow {display:none}
 }
