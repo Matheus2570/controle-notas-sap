@@ -1,4 +1,9 @@
 .topbar:has(.christmas-lights) {position:relative}
+.topbar:has(.christmas-toggle) :is(.top-left,.breadcrumb) {min-width:0}
+.topbar:has(.christmas-toggle) .top-actions {flex-shrink:0}
+@media(min-width:761px) and (max-width:960px) {
+  .topbar:has(.christmas-toggle) .breadcrumb :is(span,svg) {display:none}
+}
 .christmas-lights {
   position:absolute;
   top:100%;
@@ -73,4 +78,118 @@
 }
 @media print {
   .christmas-toggle,.christmas-scene,.christmas-lights {display:none}
+}
+
+/* Winter postcard at sign-in */
+.login-page.winter-login {
+  background:radial-gradient(ellipse at 25% 15%,#37477a,transparent 65%),#0b1832;
+}
+.login-page .login-box:has(.christmas-toggle) {position:relative}
+.login-page .christmas-toggle {position:absolute;right:14px;top:14px}
+.winter-login .login-box {
+  --postcard:56%;
+  max-width:1020px;
+  padding:46px 38px 42px calc(min(var(--postcard), 571px) + 38px);
+  overflow:hidden;
+  box-shadow:0 25px 80px #0006;
+}
+.winter-postcard {
+  position:absolute;
+  inset:0 auto 0 0;
+  width:var(--postcard);
+  background:#25365a url('./vila-natal.webp') 58% 45% / cover;
+  overflow:hidden;
+  pointer-events:none;
+}
+.winter-postcard::after,
+.content[data-winter] .page-heading::after {
+  content:"";
+  position:absolute;
+  inset:-150px 0 0;
+  background-image:radial-gradient(circle at 13px 18px,#fff 1px,transparent 2px),
+    radial-gradient(circle at 44px 55px,#fff9 1px,transparent 1.6px),
+    radial-gradient(circle at 60px 20px,#ffe7af 1px,transparent 2px);
+  background-size:97px 150px,67px 75px,153px 150px;
+  animation:winter-fall 12s linear infinite;
+  pointer-events:none;
+}
+@keyframes winter-fall {to {transform:translateY(150px)}}
+@media(max-width:940px) {
+  .winter-login .login-box {--postcard:49%}
+}
+@media(max-width:780px) {
+  .login-page.winter-login {padding:16px}
+  .winter-login .login-box {max-width:440px;padding:0 24px 22px}
+  .winter-login .login-mark {display:none}
+  .winter-postcard {
+    position:relative;
+    width:auto;
+    margin:0 -24px 20px;
+    height:clamp(116px,24vh,210px);
+    background-position:57% 42%;
+  }
+  .winter-login .christmas-toggle {background:var(--surface);color:var(--ink)}
+}
+
+/* The six painted ornaments share one transparent sprite sheet. */
+.content[data-winter=records] {--ornament:0% 0%}
+.content[data-winter=blocks] {--ornament:50% 0%}
+.content[data-winter=invoices] {--ornament:100% 0%}
+.content[data-winter=lookup] {--ornament:0% 100%}
+.content[data-winter=activity] {--ornament:50% 100%}
+.content[data-winter=settings] {--ornament:100% 100%}
+.content[data-winter] .page-heading {
+  position:relative;
+  overflow:hidden;
+  isolation:isolate;
+  background:radial-gradient(ellipse at 0 90%,#346961,transparent 48%),
+    linear-gradient(112deg,#102e3c,#17264b 62%,#30264a);
+  padding:20px 22px;
+  border-radius:16px;
+  box-shadow:inset 0 0 0 1px #ffe7b62b;
+}
+.content[data-winter] .page-heading::after {
+  opacity:.34;
+  z-index:-1;
+}
+.content[data-winter] .page-heading>div:first-child {
+  position:relative;
+  padding-left:106px;
+  min-height:88px;
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+}
+.content[data-winter] .page-heading>div:first-child::before {
+  content:"";
+  position:absolute;
+  left:0;
+  top:50%;
+  transform:translateY(-50%);
+  width:90px;
+  aspect-ratio:1;
+  background:url('./enfeites-natal.webp') var(--ornament) / 300% 200%;
+  filter:drop-shadow(0 3px 8px #09183288);
+}
+.content[data-winter] .page-heading h1 {color:#fffaf0}
+.content[data-winter] .page-heading p {color:#e1eaf7}
+.content[data-winter] .page-heading .eyebrow {color:#ffdb92}
+@media(max-width:760px) {
+  .content[data-winter] .page-heading {padding:16px}
+  .content[data-winter] .page-heading>div:first-child {
+    padding-left:0;
+    min-height:0;
+    display:block;
+  }
+  .content[data-winter] .page-heading>div:first-child::before {
+    position:static;
+    float:right;
+    transform:none;
+    width:62px;
+    margin:0 0 6px 8px;
+  }
+}
+@media(prefers-reduced-motion:reduce), print {
+  .winter-postcard::after,
+  .content[data-winter] .page-heading::after {animation:none}
 }

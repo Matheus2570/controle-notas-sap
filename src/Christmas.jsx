@@ -152,6 +152,66 @@ function hearth(ctx, scene, time) {
   ctx.globalAlpha = 1;
 }
 
+// Draw in local coordinates so the waving mitten pivots at the shoulder.
+function snowman(ctx, scene, time) {
+  const {left, top, artWidth, artHeight} = scene;
+  ctx.save();
+  ctx.translate(left + artWidth * .625, top + artHeight * .97);
+  const scale = artHeight / 210;
+  ctx.scale(scale, scale);
+  ctx.fillStyle = '#32305d88';
+  ctx.beginPath();
+  ctx.ellipse(0, -2, 25, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(side * 11, -25);
+    ctx.scale(side, 1);
+    if (side === 1) ctx.rotate(-.8 + .28 * Math.sin(time * 4) * Math.max(0, Math.cos(time)));
+    ctx.strokeStyle = '#51272b';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(12, -6);
+    ctx.stroke();
+    dot(ctx, 14, -7, 4, '#c42138');
+    dot(ctx, 11, -10, 2, '#ec4052');
+    ctx.restore();
+  }
+  function snowball(y, radius) {
+    const ice = ctx.createRadialGradient(-radius*.45, y-radius*.45, 1, 0, y, radius);
+    ice.addColorStop(0, '#fff5d7');
+    ice.addColorStop(.55, '#fff9ef');
+    ice.addColorStop(1, '#9bb2dc');
+    dot(ctx, 0, y, radius, ice);
+  }
+  snowball(-18, 18);
+  for (const y of [-22,-15,-8]) dot(ctx, -2,y,1.7,'#212944');
+  ctx.translate(0,-35);
+  ctx.rotate(.08 * Math.sin(time * 1.7));
+  snowball(-9,14);
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#b52235';
+  ctx.stroke(new Path2D('M-12 0 Q0 6 12 0 M9 1 L14 13'));
+  ctx.fillStyle = '#da263a';
+  ctx.fill(new Path2D('M-14 -16 Q-13 -34 3 -30 Q13 -29 14 -16 Z'));
+  dot(ctx, 5,-31,4.5,'#fff3da');
+  ctx.strokeStyle = '#fff0cf';
+  ctx.lineWidth = 4;
+  ctx.stroke(new Path2D('M-14 -16 Q0 -20 14 -16'));
+  for (const x of [-6,4]) {
+    dot(ctx, x,-10,Math.cos(time*1.9) > .995 ? .5 : 1.65,'#162139');
+    dot(ctx, x*1.6,-6,2.2,'#f6a592');
+  }
+  ctx.fillStyle = '#ea7618';
+  ctx.fill(new Path2D('M0 -9 L-9 -6 L0 -5 Z'));
+  ctx.strokeStyle = '#432e32';
+  ctx.lineWidth = 1.4;
+  ctx.stroke(new Path2D('M-5 -4 Q-1 0 4 -4'));
+  ctx.restore();
+}
+
 function fly(ctx, x, y, time) {
   ctx.save();
   ctx.translate(x, y);
@@ -192,7 +252,10 @@ export function ChristmasScene() {
       last = ms;
       const time = ms / 1000;
       ctx.drawImage(background, 0, 0, width, height);
-      if (chalet.naturalWidth) hearth(ctx, scene, time);
+      if (chalet.naturalWidth) {
+        hearth(ctx, scene, time);
+        snowman(ctx, scene, time);
+      }
       scene.bulbs.forEach(({x,y,color}, i) => {
         ctx.shadowColor = color;
         ctx.shadowBlur = 9;
