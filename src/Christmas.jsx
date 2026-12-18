@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Snowflake} from 'lucide-react';
 import './christmas.css';
+import chaletUrl from './chale-natal.webp';
 
 const preference = 'notaflow-natal';
 const colors = ['#ffc957', '#ff5263', '#58efbb', '#92d9ff'];
@@ -41,49 +42,74 @@ function dot(ctx, x, y, radius, color) {
   ctx.fill();
 }
 
-// Keep the landscape and individual letters fixed while the lights twinkle.
-function winterScene(ctx, width) {
+function glow(ctx, x, y, radius, color) {
+  const light = ctx.createRadialGradient(x, y, 0, x, y, radius);
+  light.addColorStop(0, color);
+  light.addColorStop(1, 'transparent');
+  dot(ctx, x, y, radius, light);
+}
+
+// The chalet is a 3:1 panorama. Anchor the effects to the painted windows and chimney.
+function winterScene(ctx, width, height, chalet) {
   let seed = 25;
   function random() {
     seed = seed * 16807 % 2147483647;
     return seed / 2147483647;
   }
-  const tree = width - Math.min(185, width * .21);
-  const sky = ctx.createRadialGradient(tree, 84, 0, tree, 84, width * .72);
-  sky.addColorStop(0, '#166564');
-  sky.addColorStop(.48, '#10324a');
-  sky.addColorStop(1, '#09162f');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, width, 156);
-  for (let i = 0; i < width / 4; i++) {
-    dot(ctx, random()*width, random()*130, .2 + random()*.7, '#defcff99');
-  }
-  const moon = width * .48;
-  ctx.shadowBlur = 26;
-  ctx.shadowColor = '#ffe4a2';
-  dot(ctx, moon, 34, 11, '#ffedbf');
-  ctx.shadowBlur = 0;
-  for (const layer of [0,1,2]) {
-    ctx.fillStyle = ['#164157','#0a2b41','#061c30'][layer];
-    for (let x = 0; x <= width + 8; x += 5) {
-      const ground = 118 + layer*16 + Math.sin(x/54 + layer)*8 + Math.cos(x/27)*4;
-      ctx.fillRect(x, ground, 6, 60);
-      const h = 6 + random()*20;
-      for (let b = 0; b < 3; b++) {
-        const y = ground - h + b*h*.24;
-        const r = h*(.12 + b*.05);
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x-r, y+h*.55);
-        ctx.lineTo(x+r, y+h*.55);
-        ctx.fill();
-      }
+  const compact = width < 600;
+  const artWidth = compact ? Math.max(420, width) : Math.min(width * .79, height * 3.45);
+  const artHeight = artWidth / 3;
+  const left = compact ? (width - artWidth) / 2 : width - artWidth;
+  const top = height - artHeight;
+  const tree = compact ? width * .81 : left + artWidth * .79;
+  const night = '#101839';
+  ctx.fillStyle = night;
+  ctx.fillRect(0, 0, width, height);
+  if (chalet.naturalWidth) {
+    ctx.drawImage(chalet, left, top, artWidth, artHeight);
+    if (!compact) {
+      const shade = ctx.createLinearGradient(left, 0, left + artWidth * .35, 0);
+      shade.addColorStop(0, night);
+      shade.addColorStop(.4, '#101839df');
+      shade.addColorStop(1, '#10183900');
+      ctx.fillStyle = shade;
+      ctx.fillRect(left - 1, 0, artWidth * .35 + 1, height);
     }
+    if (top > 0) {
+      const blend = ctx.createLinearGradient(0, top, 0, top + 32);
+      blend.addColorStop(0, night);
+      blend.addColorStop(1, '#10183900');
+      ctx.fillStyle = blend;
+      ctx.fillRect(0, top - 1, width, 33);
+    }
+  }
+  for (let i = 0; i < width / 5; i++) {
+    dot(ctx, random()*width, random()*height*.6, .2 + random()*.7, '#ffe9c499');
+  }
+  const size = Math.min(1.15, artHeight / 178, width / 410);
+  const foot = top + artHeight * .93;
+  ctx.save();
+  ctx.translate(tree, foot);
+  ctx.scale(size, size);
+  ctx.translate(-tree, -151);
+  ctx.fillStyle = '#31306866';
+  ctx.beginPath();
+  ctx.ellipse(tree,150,52,5,0,0,Math.PI*2);
+  ctx.fill();
+  for (let tier = 0; tier < 3; tier++) {
+    const base = 66 + tier*36;
+    const half = 25 + tier*15;
+    ctx.fillStyle = '#063634';
+    ctx.beginPath();
+    ctx.moveTo(tree, base - 52 - tier*10);
+    ctx.lineTo(tree-half, base);
+    ctx.quadraticCurveTo(tree, base+8, tree+half, base);
+    ctx.fill();
   }
   const bulbs = [];
   ctx.font = 'bold 6px monospace';
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#b58456';
+  ctx.fillStyle = '#53322a';
   ctx.fillText('HHH', tree, 146);
   ctx.fillText('HHH', tree, 151);
   for (let row = 0; row < 27; row++) {
@@ -93,7 +119,7 @@ function winterScene(ctx, width) {
       const garland = Math.abs((row - 2 * Math.cos(dx/radius * 2) + 2) % 6) < 1;
       ctx.fillStyle = garland ? '#ffe6a1' : ['#2ba887','#67e7ac','#199472','#9be8bf'][Math.floor(random()*4)];
       ctx.fillText('X+v*#'[Math.floor(random()*5)], tree + dx, y);
-      if (random() < .078) bulbs.push({x:tree+dx, y:y-2, color:colors[Math.floor(random()*4)]});
+      if (random() < .078) bulbs.push({x:tree+dx*size, y:foot+(y-153)*size, color:colors[Math.floor(random()*4)]});
     }
   }
   ctx.font = '20px serif';
@@ -102,10 +128,28 @@ function winterScene(ctx, width) {
   ctx.fillStyle = '#ffdf7d';
   ctx.fillText('★', tree, 23);
   ctx.shadowBlur = 0;
+  ctx.restore();
   const snow = Array.from({length: Math.ceil(width/5)}, () => ({
-    x:random()*width, y:random()*156, size:.4 + random()*1.2
+    x:random()*width, y:random()*height, size:.4 + random()*1.2
   }));
-  return {bulbs, snow};
+  return {bulbs, snow, left, top, artWidth, artHeight, tree, star:foot-135*size};
+}
+
+function hearth(ctx, scene, time) {
+  const {left, top, artWidth, artHeight, tree, star} = scene;
+  const pulse = Math.sin(time*2) + .4*Math.sin(time*5);
+  glow(ctx, tree, star, 26 + pulse*4, '#ffdf8099');
+  for (const [x,y] of [[.36,.69],[.51,.69],[.435,.51]]) {
+    glow(ctx, left + x*artWidth, top + y*artHeight, artHeight*.16 + pulse*2, '#ffbf5066');
+  }
+  for (let i=0; i<18; i++) {
+    const age = (time*.22 + i/18) % 1;
+    const x = left + artWidth*.5 + age*(22 + 8*Math.sin(time + age*6));
+    const y = top + artHeight*(.32 - age*.34);
+    ctx.globalAlpha = (1-age)*.18;
+    glow(ctx, x, y, 4 + age*14, '#fff1e2');
+  }
+  ctx.globalAlpha = 1;
 }
 
 function fly(ctx, x, y, time) {
@@ -140,29 +184,31 @@ export function ChristmasScene() {
     const ctx = element.getContext('2d');
     const background = document.createElement('canvas');
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
-    let frame, last, width, scene;
+    const chalet = new Image();
+    let frame, last, width, height, scene;
     function draw(ms) {
       if (!motion.matches) frame = requestAnimationFrame(draw);
       if (ms - last < 40) return;
       last = ms;
       const time = ms / 1000;
-      ctx.drawImage(background, 0, 0, width, 156);
+      ctx.drawImage(background, 0, 0, width, height);
+      if (chalet.naturalWidth) hearth(ctx, scene, time);
       scene.bulbs.forEach(({x,y,color}, i) => {
         ctx.shadowColor = color;
         ctx.shadowBlur = 9;
         dot(ctx,x,y,1.6 + Math.sin(time*2.6+i)*.65,color);
       });
       ctx.shadowBlur = 0;
-      const flight = (time/14 + .57) % 1;
+      const flight = (time/17 + .52) % 1;
       const x = flight*(width+100)-50;
-      const y = 38 + 11*Math.sin(time*1.5);
+      const y = (width < 600 ? 95 : 27) + 6*Math.sin(time*1.5);
       for (let i = 1; i <= 16; i++) {
         dot(ctx,x-14-i*3,y+Math.sin(i+time)*3,1-i/18,'#ffe1a5');
       }
       fly(ctx,x,y,time);
       for (const flake of scene.snow) {
         const drift = 8*Math.sin(time*.8 + flake.y);
-        dot(ctx,flake.x + drift,(flake.y + time*flake.size*14)%156,flake.size,'#eefaffb0');
+        dot(ctx,flake.x + drift,(flake.y + time*flake.size*11)%height,flake.size,'#eefaffb0');
       }
     }
     function reset() {
@@ -170,21 +216,25 @@ export function ChristmasScene() {
       if (document.hidden || !element.clientWidth) return;
       const scale = Math.min(devicePixelRatio,2);
       width = element.clientWidth;
+      height = element.clientHeight;
       element.width = background.width = width*scale;
-      element.height = background.height = 156*scale;
+      element.height = background.height = height*scale;
       const still = background.getContext('2d');
       still.scale(scale,scale);
       ctx.scale(scale,scale);
-      scene = winterScene(still,width);
+      scene = winterScene(still,width,height,chalet);
       last = -Infinity;
       draw(motion.matches ? 0 : performance.now());
     }
+    chalet.onload = reset;
+    chalet.src = chaletUrl;
     const observer = new ResizeObserver(reset);
     observer.observe(element);
     motion.addEventListener('change',reset);
     document.addEventListener('visibilitychange',reset);
     return () => {
       cancelAnimationFrame(frame);
+      chalet.onload = null;
       observer.disconnect();
       motion.removeEventListener('change',reset);
       document.removeEventListener('visibilitychange',reset);
@@ -192,6 +242,9 @@ export function ChristmasScene() {
   }, []);
   return <div className="christmas-scene">
     <canvas ref={canvas} aria-hidden="true"/>
-    <span>Feliz Natal!</span>
+    <div className="christmas-greeting">
+      <strong>Feliz Natal!</strong>
+      <span>Que bom ter você aqui.</span>
+    </div>
   </div>;
 }

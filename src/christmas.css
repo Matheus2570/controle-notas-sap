@@ -30,6 +30,7 @@
 .christmas-lights i:first-child,.christmas-lights i:last-child {margin-top:5px}
 @keyframes christmas-glow {from {opacity:.55;box-shadow:none}}
 .christmas-scene {
+  container-type:inline-size;
   position:relative;
   border-radius:16px;
   overflow:hidden;
@@ -37,20 +38,35 @@
   background:#09162f;
   pointer-events:none;
 }
-.christmas-scene canvas {display:block;width:100%;height:156px}
-.christmas-scene span {
+.christmas-scene canvas {display:block;width:100%;height:202px}
+.christmas-greeting {
   position:absolute;
   top:50%;
-  left:6%;
+  left:5%;
   transform:translateY(-50%);
-  font:italic bold clamp(29px,4vw,56px)/1.1 Georgia,serif;
-  letter-spacing:-.04em;
-  color:#ffedc3;
+  color:#fff2db;
   text-shadow:0 2px 8px #061931;
+  text-align:center;
+}
+.christmas-greeting strong {
+  display:block;
+  font:italic bold clamp(32px,5.8cqw,60px)/1.1 Georgia,serif;
+  letter-spacing:-.035em;
+  color:#ffe2a7;
+  text-shadow:0 0 22px #ffb7454d;
+}
+.christmas-greeting span {
+  display:block;
+  margin-top:6px;
+  font-size:clamp(14px,1.7cqw,18px);
+}
+@container (width < 600px) {
+  .christmas-scene canvas {height:246px}
+  .christmas-greeting {inset:12px 0 auto;transform:none}
+  .christmas-greeting span {margin-top:3px}
 }
 @media(max-width:760px) {
   .topbar:has(.christmas-toggle) .breadcrumb strong {max-width:calc(100vw - 242px)}
-  .christmas-scene span {left:5%;top:54%}
 }
 @media(prefers-reduced-motion:reduce) {
   .christmas-lights i {animation:none}
